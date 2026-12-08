@@ -4,21 +4,23 @@ Optimized Minecraft 1.12.2 Cleanroom Dynamic Lights for Ryzen 7 7735HS / Radeon 
 
 ## Installation
 
-Download the latest successful revision from [Releases](../../releases), replace the original Dynamic Lights JAR, and do not install both. R4 is verified by CI; R5 is pending. Physical gameplay validation is still required. Ordinary classes target Java21; the optional vector kernel is compiled with Java25. Existing scalar defaults are unchanged.
+Download the latest successful revision from [Releases](../../releases), replace the original Dynamic Lights JAR, and do not install both. R5 passed CI and the owner reported responsive initial gameplay. R6 enables the core optimizations by default; R6 CI and gameplay validation are pending. Ordinary classes target Java21; the optional vector kernel is compiled with Java25. No extra JVM arguments are required for the core optimizations.
 
-## Optional JVM arguments
+## Defaults and optional overrides
 
-| Argument | Purpose |
-|---|---|
-| `-Dgg2.dynamiclights.spatialIndex=true` | Immutable spatial index |
-| `-Dgg2.dynamiclights.batchRebuilds=true` | Dirty section coalescing |
-| `-Dgg2.dynamiclights.queryCache=true` | Bounded sample cache, requires spatial index |
-| `-Dgg2.dynamiclights.regionalCache=true` | Regional cache reuse, requires spatial index and query cache |
-| `-Dgg2.dynamiclights.lockFreeMembership=true` | Optional live membership array |
-| `--add-modules=jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true` | Java25 SIMD, requires spatial index and Vector API module |
-| `-Dgg2.dynamiclights.vectorPrune=true` | Optional group pruning |
-| `-Dgg2.dynamiclights.vectorMinCandidates=128` | SIMD threshold, 32–4096 |
-| `-Dgg2.dynamiclights.adaptiveVector=true` | Optional locality heuristic |
+| Argument (property suffix after `-Dgg2.dynamiclights.`) | Default | Purpose |
+|---|---|---|
+| `spatialIndex` | true | Immutable spatial index |
+| `batchRebuilds` | true | Dirty section coalescing |
+| `queryCache` | true | Bounded sample cache, requires spatial index |
+| `regionalCache` | true | Regional reuse, requires spatial index and query cache |
+| `lockFreeMembership` | false | Optional live membership array |
+| `vectorQueries` | false | Java25 SIMD, requires spatial index and `--add-modules=jdk.incubator.vector` |
+| `vectorPrune` | true | Group pruning when SIMD enabled |
+| `vectorMinCandidates` | 128 | SIMD threshold, 32–4096 |
+| `adaptiveVector` | true | Locality heuristic when SIMD enabled |
+
+No extra arguments needed. To restore the R5 live scalar path and individual rebuild requests, use `-Dgg2.dynamiclights.spatialIndex=false -Dgg2.dynamiclights.batchRebuilds=false`. Every boolean setting can be overridden with `=false`. FAST/SIMPLE and other game settings are unchanged. Snapshot queries use the existing 50ms sampling interval, not continuous live evaluation.
 
 Test optional paths independently; no automatic settings changes. Offline synthetic benchmark: `JAVA_HOME=/path/to/jdk25 bash scripts/benchmark.sh /path/to/optimized.jar`. Actual target hardware performance is unmeasured.
 
@@ -31,3 +33,4 @@ Persistent exact-context upstream patch policy; hourly upstream release tracking
 - [R3](docs/R3-STATUS.md)
 - [R4](docs/R4-STATUS.md)
 - [R5](docs/R5-STATUS.md)
+- [R6](docs/R6-STATUS.md)

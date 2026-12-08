@@ -613,6 +613,12 @@
       "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
       "before": "    private static final double MAX_RADIUS = 7.75;\n    private static final double MAX_RADIUS_SQUARED = MAX_RADIUS * MAX_RADIUS;\n    private final Set<DynamicLightSource> dynamicLightSources = new HashSet<>();",
       "after": "    // The exact radius is centralized in LightIndex.\n    private final Set<DynamicLightSource> dynamicLightSources = new HashSet<>();"
+    },
+    {
+      "id": "r6-default-index-and-batch",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    private static final boolean INDEXED = Boolean.getBoolean(\"gg2.dynamiclights.spatialIndex\");\n    private static final boolean BATCH = Boolean.getBoolean(\"gg2.dynamiclights.batchRebuilds\");",
+      "after": "    private static final boolean INDEXED = Boolean.parseBoolean(System.getProperty(\"gg2.dynamiclights.spatialIndex\", \"true\"));\n    private static final boolean BATCH = Boolean.parseBoolean(System.getProperty(\"gg2.dynamiclights.batchRebuilds\", \"true\"));"
     }
   ]
 }

@@ -7,7 +7,7 @@ import java.lang.invoke.MethodType;
 final class VectorBridge {
     private static final boolean ENABLED=Boolean.getBoolean("gg2.dynamiclights.vectorQueries");
     private static final int MIN_CANDIDATES=Math.clamp(Integer.getInteger("gg2.dynamiclights.vectorMinCandidates",128),32,4096);
-    private static final boolean ADAPTIVE=Boolean.getBoolean("gg2.dynamiclights.adaptiveVector");
+    private static final boolean ADAPTIVE=Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.adaptiveVector","true"));
     private static final String NAME="toni.sodiumdynamiclights.VectorLightKernel";
     private VectorBridge(){}
     private static final class Holder { static volatile MethodHandle handle=load(); }

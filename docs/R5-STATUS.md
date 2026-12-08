@@ -1,6 +1,6 @@
 # R5 — consolidated cleanup and optimization (2026-12-08)
 
-R4 CI succeeded (48017702730). R5 contains 102 guarded source transformations. New contexts checked after R4 against the pinned upstream source. R5 CI and physical gameplay verification pending.
+R4 CI succeeded (48017702730). R5 contains 102 guarded source transformations. New contexts checked after R4 against the pinned upstream source. R5 CI passed (48019730507); owner reported responsive initial FAST/SIMPLE gameplay. Performance is unmeasured; optional paths were not individually validated in gameplay.
 
 - Incremental index: copy each touched bucket on first mutation, reuse mutable construction capacity for subsequent edits, and seal exact-length arrays once. Unmodified buckets remain shared, and prior generations cannot be mutated. Existing admission/fallback policy retained.
 - Scalar distance: reject partial squared-distance sums already outside radius, preserving exact evaluation order and attenuation. Public legacy distance helper delegates to the shared implementation, with its original nonpositive-luminance semantics. Shared signed coordinate packing/decoding eliminates duplicate arithmetic. No reduced lighting range.

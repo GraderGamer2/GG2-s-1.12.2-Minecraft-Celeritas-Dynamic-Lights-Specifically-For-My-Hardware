@@ -87,9 +87,9 @@ jobs:
           javac --add-modules jdk.incubator.vector -d vector-classes runtime/VectorLightKernel.java
           cp "vector-classes/$pkg/VectorLightKernel.class" "test-classes/$pkg/gg2-vector-kernel.bin"
           cp "test-classes/$pkg/gg2-vector-kernel.bin" "upstream/src/main/resources/$pkg/gg2-vector-kernel.bin"
-          java -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
+          java -Dgg2.dynamiclights.queryCache=false -Dgg2.dynamiclights.regionalCache=false -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
           java -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
-          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=false -Dgg2.dynamiclights.adaptiveVector=false -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -Dgg2.dynamiclights.adaptiveVector=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
       - name: Build remapped mod against pinned Celeritas R13
         shell: bash
@@ -109,7 +109,7 @@ jobs:
           mkdir -p packaged-tests
           javac --release 21 -cp "$jar" -d packaged-tests tests/LightIndexTest.java tests/LightIndexBench.java
           java -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --fallback
-          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=false -Dgg2.dynamiclights.adaptiveVector=false -Dgg2.dynamiclights.queryCache=false -Dgg2.dynamiclights.regionalCache=false -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -Dgg2.dynamiclights.adaptiveVector=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
           pkg=toni/sodiumdynamiclights
           git -C upstream add -N "src/main/java/$pkg/LightIndex.java" "src/main/java/$pkg/VectorBridge.java"
@@ -142,4 +142,4 @@ jobs:
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
-          gh release create "$RELEASE" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Dynamic Lights $UPSTREAM_TAG — GG2 candidate" --notes "Exact-context optimized build; physical validation pending. Default scalar live queries; optional spatial index and batching."
+          gh release create "$RELEASE" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Dynamic Lights $UPSTREAM_TAG — GG2 candidate" --notes "Exact-context optimized build; physical validation pending. Default scalar spatial index, batched rebuilds and regional query caching; optional Java25 SIMD and live lock-free membership. Explicit false properties restore legacy paths."

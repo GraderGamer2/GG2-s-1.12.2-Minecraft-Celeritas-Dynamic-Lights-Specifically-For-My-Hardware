@@ -1,6 +1,6 @@
 # GG2 Celeritas Dynamic Lights — planning handoff (2026-12-08)
 
-Status: R4 verified by CI (48017702730); R5 consolidated cleanup candidate prepared; R5 CI and physical validation pending. Core Celeritas remains separate.
+Status: R5 verified by CI (48019730507); owner reports responsive FAST/SIMPLE gameplay. R6 enables core optimizations by default per owner request; CI and new-default gameplay validation pending. Core Celeritas remains separate.
 
 ## Scope and invariants
 - Minecraft 1.12.2 Cleanroom only, Debian 13 GNOME Wayland, Ryzen 7 7735HS (Zen 3+, AVX2, 8C/16T), Radeon 680M (RDNA2, shared memory, RadeonSI OpenGL), owner's Java25 JRE. Distant Horizons stays untouched.
@@ -77,5 +77,6 @@ R1 and R2 source candidates implemented; see the revision status documents for c
 - [R3](docs/R3-STATUS.md)
 - [R4](docs/R4-STATUS.md)
 - [R5](docs/R5-STATUS.md)
+- [R6](docs/R6-STATUS.md)
 
-R5 is the final planned source-cleanup candidate. Keep existing unchecked architecture/physical validation items open; do not mark speculative work complete. Subsequent development should be evidence-driven, not patch-count-driven.
+R5 is the final planned source-cleanup candidate; R6 is the owner-approved default configuration revision. Keep existing unchecked architecture/physical validation items open; do not mark speculative work complete. Subsequent development should be evidence-driven, not patch-count-driven.

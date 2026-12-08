@@ -6,7 +6,7 @@ import jdk.incubator.vector.VectorSpecies;
 public final class VectorLightKernel {
     private static final VectorSpecies<Double> S=DoubleVector.SPECIES_256;
     private static final double R=7.75,R2=R*R;
-    private static final boolean PRUNE=Boolean.getBoolean("gg2.dynamiclights.vectorPrune");
+    private static final boolean PRUNE=Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.vectorPrune","true"));
     private VectorLightKernel(){}
     private static DoubleVector load(double[] v,int[] ids,int offset,int contiguous){
         return contiguous>=0?DoubleVector.fromArray(S,v,contiguous):DoubleVector.fromArray(S,v,0,ids,offset);

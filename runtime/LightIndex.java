@@ -5,8 +5,8 @@ import java.util.Arrays;
 /** Immutable samples, immutable section buckets, bounded thread-local query cache. */
 public final class LightIndex {
     static final double RADIUS = 7.75, RADIUS_SQUARED = RADIUS * RADIUS;
-    private static final boolean CACHE = Boolean.getBoolean("gg2.dynamiclights.queryCache");
-    private static final boolean REGIONAL_CACHE = Boolean.getBoolean("gg2.dynamiclights.regionalCache");
+    private static final boolean CACHE = Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.queryCache", "true"));
+    private static final boolean REGIONAL_CACHE = CACHE && Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.regionalCache", "true"));
     private static final ThreadLocal<SampleCache> CACHES = ThreadLocal.withInitial(SampleCache::new);
     private final double[] x,y,z;
     private final int[] light;

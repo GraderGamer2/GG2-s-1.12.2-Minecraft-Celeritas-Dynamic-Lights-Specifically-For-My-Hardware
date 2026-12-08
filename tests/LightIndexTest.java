@@ -137,7 +137,8 @@ public final class LightIndexTest {
         double[][] lights=new double[n][4];
         for(int i=0;i<n;i++)lights[i]=new double[]{48*i+1.25,1.25,1.25,12};
         LightIndex prior=null;
-        boolean regional=Boolean.getBoolean("gg2.dynamiclights.regionalCache");
+        boolean regional=Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.queryCache","true"))
+            && Boolean.parseBoolean(System.getProperty("gg2.dynamiclights.regionalCache","true"));
         for(int frame=0;frame<80;frame++){
             b.reset(n);
             if(frame>0){
