@@ -66,6 +66,7 @@ public final class LightIndexTest {
         incrementalAndCache(r);
         regionalCache(r);
         membershipChanges(r);
+        sharedBucketChurn(r);
         sectionTracking(r);
         System.out.println("LightIndex exact reference, incremental buckets, cache invalidation, section union, vector/fallback and concurrent publication passed");
     }
@@ -193,5 +194,31 @@ public final class LightIndexTest {
                 equal(next.linear(1,y,1),next.queryCached(1,y,1));
             prior=next;
         }
+    }
+
+    static void sharedBucketChurn(Random r){
+        int n=256;
+        double[][] lights=new double[n][4];
+        for(int i=0;i<n;i++)lights[i]=new double[]{i<64?1.25:48.0*i+1.25,1.25,1.25,1+i%14};
+        LightIndex.Builder b=new LightIndex.Builder(n);
+        LightIndex prior=null;
+        for(int frame=0;frame<80;frame++){
+            b.reset(n);
+            for(int i=0;i<12;i++)lights[i][0]=(frame%2==0?1.25:17.25);
+            for(double[] v:lights)b.add(v[0],v[1],v[2],(int)v[3]);
+            LightIndex next=b.build(prior);
+            if(prior!=null&&!next.sharesBucket(prior,300,0,0))throw new AssertionError("unchanged bucket copied");
+            for(int q=0;q<240;q++){
+                int x=r.nextInt(48)-16,y=r.nextInt(16)-8,z=r.nextInt(16)-8;
+                equal(reference(lights,x,y,z),next.queryScalar(x,y,z));
+                equal(reference(lights,x,y,z),next.queryCached(x,y,z));
+                if(prior!=null)equal(prior.linear(x,y,z),prior.queryCached(x,y,z));
+            }
+            prior=next;
+        }
+        var tracker=new LightIndex.SectionTracker();
+        tracker.update(1,1,1,true);tracker.update(1.25,1.25,1.25,true);
+        if(tracker.dirtyCount()!=8)throw new AssertionError("same section coverage");
+        for(int i=0;i<8;i++)if(tracker.at(i)!=tracker.dirtyAt(i))throw new AssertionError("same coverage dirty sequence");
     }
 }

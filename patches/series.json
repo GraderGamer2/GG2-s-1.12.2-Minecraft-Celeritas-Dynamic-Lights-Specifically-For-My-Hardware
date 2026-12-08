@@ -481,6 +481,138 @@
       "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
       "before": "        ItemLightSource data = ITEM_LIGHT_SOURCES.get(stack.getItem());\n\n        if (data != null) {\n            return data.getLuminance(stack, submergedInWater);\n        } else if (stack.getItem() instanceof ItemBlock blockItem) {",
       "after": "        Item item = stack.getItem();\n        ItemLightSource data = ITEM_LIGHT_SOURCES.get(item);\n\n        if (data != null) {\n            return data.getLuminance(stack, submergedInWater);\n        } else if (item instanceof ItemBlock blockItem) {"
+    },
+    {
+      "id": "r5-unused-event-import",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "import org.taumc.celeritas.api.OptionGUIConstructionEvent;\nimport org.taumc.celeritas.api.eventbus.EmbeddiumEvent;\nimport toni.sodiumdynamiclights.accessor.WorldRendererAccessor;",
+      "after": "import org.taumc.celeritas.api.OptionGUIConstructionEvent;\nimport toni.sodiumdynamiclights.accessor.WorldRendererAccessor;"
+    },
+    {
+      "id": "r5-share-exact-distance-helper",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public static double maxDynamicLightLevel(@NotNull BlockPos pos, @NotNull DynamicLightSource lightSource, double currentLightLevel) {\n        int luminance = lightSource.sdl$getLuminance();\n        if (luminance > 0) {\n            // Can't use Entity#squaredDistanceTo because of eye Y coordinate.\n            double dx = (pos.getX() + 0.5) - lightSource.sdl$getDynamicLightX();\n            double dy = (pos.getY() + 0.5) - lightSource.sdl$getDynamicLightY();\n            double dz = (pos.getZ() + 0.5) - lightSource.sdl$getDynamicLightZ();\n\n            double distanceSquared = dx * dx + dy * dy + dz * dz;\n            // 7.75 because else we would have to update more chunks and that's not a good idea.\n            // 15 (max range for blocks) would be too much and a bit cheaty.\n            if (distanceSquared <= MAX_RADIUS_SQUARED) {\n                double multiplier = 1.0 - Math.sqrt(distanceSquared) / MAX_RADIUS;\n                double lightLevel = multiplier * (double) luminance;\n                if (lightLevel > currentLightLevel) {\n                    return lightLevel;\n                }\n            }\n        }\n        return currentLightLevel;\n    }\n",
+      "after": "    public static double maxDynamicLightLevel(@NotNull BlockPos pos, @NotNull DynamicLightSource lightSource, double currentLightLevel) {\n        int luminance = lightSource.sdl$getLuminance();\n        if (luminance <= 0 || luminance <= currentLightLevel) return currentLightLevel;\n        return LightIndex.max(pos.getX(), pos.getY(), pos.getZ(), lightSource.sdl$getDynamicLightX(),\n                lightSource.sdl$getDynamicLightY(), lightSource.sdl$getDynamicLightZ(), luminance, currentLightLevel);\n    }\n"
+    },
+    {
+      "id": "r5-no-disabled-batch-threadlocal",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        RebuildBatch previous = REBUILDS.get();\n        RebuildBatch batch = BATCH && previous == null && world != null",
+      "after": "        RebuildBatch previous = BATCH ? REBUILDS.get() : null;\n        RebuildBatch batch = BATCH && previous == null && world != null"
+    },
+    {
+      "id": "r5-share-section-packing",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        if (Minecraft.getMinecraft().world != null) {\n            RebuildBatch batch = REBUILDS.get();\n            // Only coalesce representable packed keys in the same renderer/world.\n            if (batch != null && batch.renderer() == renderer && batch.world() == Minecraft.getMinecraft().world\n                    && x >= -33554432 && x <= 33554431 && z >= -33554432 && z <= 33554431 && y >= -2048 && y <= 2047) {\n                batch.sections().add((((long)x & 0x3FFFFFF) << 38) | (((long)y & 0xFFF) << 26) | ((long)z & 0x3FFFFFF));",
+      "after": "        World world = Minecraft.getMinecraft().world;\n        if (world != null) {\n            RebuildBatch batch = BATCH ? REBUILDS.get() : null;\n            if (batch != null && batch.renderer() == renderer && batch.world() == world && LightIndex.fits(x, y, z)) {\n                batch.sections().add(LightIndex.key(x, y, z));"
+    },
+    {
+      "id": "r5-share-coordinate-api",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public static int getX(long packed) {\n        return (int) (packed >> 38);\n    }\n\n    public static int getY(long packed) {\n        return (int) (packed << 26 >> 52);\n    }\n\n    public static int getZ(long packed) {\n        return (int) (packed << 38 >> 38);\n    }\n\n    public static long blockPosToLong(BlockPos pos) {\n        return (((long) pos.getX() & 0x3FFFFFF) << 38) |\n                (((long) pos.getY() & 0xFFF) << 26) |\n                ((long) pos.getZ() & 0x3FFFFFF);\n    }",
+      "after": "    public static int getX(long packed) {\n        return LightIndex.sx(packed);\n    }\n\n    public static int getY(long packed) {\n        return LightIndex.sy(packed);\n    }\n\n    public static int getZ(long packed) {\n        return LightIndex.sz(packed);\n    }\n\n    public static long blockPosToLong(BlockPos pos) {\n        return LightIndex.key(pos.getX(), pos.getY(), pos.getZ());\n    }"
+    },
+    {
+      "id": "r5-clean-entity-imports",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "import net.minecraft.client.renderer.RenderGlobal;\nimport net.minecraft.entity.Entity;\nimport net.minecraft.entity.player.EntityPlayer;\n// GG2 removed unused facing import\nimport net.minecraft.util.math.BlockPos;\nimport net.minecraft.world.World;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;\nimport toni.sodiumdynamiclights.DynamicLightSource;\nimport toni.sodiumdynamiclights.config.DynamicLightsConfig;\nimport toni.sodiumdynamiclights.SodiumDynamicLights;\nimport dev.lambdaurora.lambdynlights.api.DynamicLightHandlers;\n// GG2 removed unused set import\nimport net.minecraft.client.Minecraft;\nimport org.jetbrains.annotations.NotNull;\nimport org.spongepowered.asm.mixin.Mixin;\nimport org.spongepowered.asm.mixin.Shadow;\nimport org.spongepowered.asm.mixin.Unique;\nimport org.spongepowered.asm.mixin.injection.At;\nimport org.spongepowered.asm.mixin.injection.Inject;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfo;\n",
+      "after": "import net.minecraft.client.renderer.RenderGlobal;\nimport net.minecraft.entity.Entity;\nimport net.minecraft.entity.player.EntityPlayer;\nimport net.minecraft.world.World;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;\nimport toni.sodiumdynamiclights.DynamicLightSource;\nimport toni.sodiumdynamiclights.LightIndex;\nimport toni.sodiumdynamiclights.config.DynamicLightsConfig;\nimport toni.sodiumdynamiclights.SodiumDynamicLights;\nimport dev.lambdaurora.lambdynlights.api.DynamicLightHandlers;\nimport net.minecraft.client.Minecraft;\nimport org.jetbrains.annotations.NotNull;\nimport org.spongepowered.asm.mixin.Mixin;\nimport org.spongepowered.asm.mixin.Shadow;\nimport org.spongepowered.asm.mixin.Unique;\nimport org.spongepowered.asm.mixin.injection.At;\nimport org.spongepowered.asm.mixin.injection.Inject;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfo;\n"
+    },
+    {
+      "id": "r5-short-entity-tracker-type",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "private toni.sodiumdynamiclights.LightIndex.SectionTracker gg2$trackedSections;",
+      "after": "private LightIndex.SectionTracker gg2$trackedSections;"
+    },
+    {
+      "id": "r5-short-entity-tracker-construction",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "this.gg2$trackedSections = new toni.sodiumdynamiclights.LightIndex.SectionTracker();",
+      "after": "this.gg2$trackedSections = new LightIndex.SectionTracker();"
+    },
+    {
+      "id": "r5-clean-tile-imports",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "import net.minecraft.client.renderer.RenderGlobal;\nimport net.minecraft.tileentity.TileEntity;\n// GG2 removed unused facing import\nimport net.minecraft.util.math.BlockPos;\nimport net.minecraft.world.World;\nimport toni.sodiumdynamiclights.DynamicLightSource;\nimport toni.sodiumdynamiclights.config.DynamicLightsConfig;\nimport toni.sodiumdynamiclights.SodiumDynamicLights;\nimport dev.lambdaurora.lambdynlights.api.DynamicLightHandlers;\n// GG2 removed unused set import\nimport net.minecraft.client.Minecraft;\nimport org.jetbrains.annotations.NotNull;\nimport org.jetbrains.annotations.Nullable;\nimport org.spongepowered.asm.mixin.Mixin;\nimport org.spongepowered.asm.mixin.Shadow;\nimport org.spongepowered.asm.mixin.Unique;\nimport org.spongepowered.asm.mixin.injection.At;\nimport org.spongepowered.asm.mixin.injection.Inject;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfo;\n",
+      "after": "import net.minecraft.client.renderer.RenderGlobal;\nimport net.minecraft.tileentity.TileEntity;\nimport net.minecraft.util.math.BlockPos;\nimport net.minecraft.world.World;\nimport toni.sodiumdynamiclights.DynamicLightSource;\nimport toni.sodiumdynamiclights.LightIndex;\nimport toni.sodiumdynamiclights.config.DynamicLightsConfig;\nimport toni.sodiumdynamiclights.SodiumDynamicLights;\nimport dev.lambdaurora.lambdynlights.api.DynamicLightHandlers;\nimport net.minecraft.client.Minecraft;\nimport org.jetbrains.annotations.NotNull;\nimport org.jetbrains.annotations.Nullable;\nimport org.spongepowered.asm.mixin.Mixin;\nimport org.spongepowered.asm.mixin.Shadow;\nimport org.spongepowered.asm.mixin.Unique;\nimport org.spongepowered.asm.mixin.injection.At;\nimport org.spongepowered.asm.mixin.injection.Inject;\nimport org.spongepowered.asm.mixin.injection.callback.CallbackInfo;\n"
+    },
+    {
+      "id": "r5-short-tile-tracker-type",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "private toni.sodiumdynamiclights.LightIndex.SectionTracker gg2$trackedSections;",
+      "after": "private LightIndex.SectionTracker gg2$trackedSections;"
+    },
+    {
+      "id": "r5-short-tile-tracker-construction",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "this.gg2$trackedSections = new toni.sodiumdynamiclights.LightIndex.SectionTracker();",
+      "after": "this.gg2$trackedSections = new LightIndex.SectionTracker();"
+    },
+    {
+      "id": "r5-remove-redundant-tile-block",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "        {\n            this.luminance = DynamicLightHandlers.getLuminanceFrom((TileEntity) (Object) this);\n            SodiumDynamicLights.updateTracking(this);\n\n            if (!this.sdl$isDynamicLightEnabled()) {\n                this.lastLuminance = 0;\n            }\n        }",
+      "after": "        this.luminance = DynamicLightHandlers.getLuminanceFrom((TileEntity) (Object) this);\n        SodiumDynamicLights.updateTracking(this);\n\n        if (!this.sdl$isDynamicLightEnabled()) {\n            this.lastLuminance = 0;\n        }"
+    },
+    {
+      "id": "r5-atomic-item-map",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "    private static final Map<Item, ItemLightSource> ITEM_LIGHT_SOURCES = new Reference2ObjectOpenHashMap<>();\n    private static final Map<Item, ItemLightSource> STATIC_ITEM_LIGHT_SOURCES = new Reference2ObjectOpenHashMap<>();",
+      "after": "    // Resource reload builds a private map, then publishes it in one write.\n    private static volatile Map<Item, ItemLightSource> ITEM_LIGHT_SOURCES = new Reference2ObjectOpenHashMap<>();\n    private static final Map<Item, ItemLightSource> STATIC_ITEM_LIGHT_SOURCES = new Reference2ObjectOpenHashMap<>();"
+    },
+    {
+      "id": "r5-local-resource-reload",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "    public static void load(IResourceManager resourceManager) {\n        ITEM_LIGHT_SOURCES.clear();",
+      "after": "    public static synchronized void load(IResourceManager resourceManager) {\n        Map<Item, ItemLightSource> loading = new Reference2ObjectOpenHashMap<>();"
+    },
+    {
+      "id": "r5-resource-map-argument",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "                    load(location, resource);",
+      "after": "                    load(location, resource, loading);"
+    },
+    {
+      "id": "r5-resource-map-publication",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "        ITEM_LIGHT_SOURCES.putAll(STATIC_ITEM_LIGHT_SOURCES);\n    }\n\n    private static void load(ResourceLocation resourceId, IResource resource) {",
+      "after": "        loading.putAll(STATIC_ITEM_LIGHT_SOURCES);\n        ITEM_LIGHT_SOURCES = loading;\n    }\n\n    private static void load(ResourceLocation resourceId, IResource resource, Map<Item, ItemLightSource> loading) {"
+    },
+    {
+      "id": "r5-local-resource-registration",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "                if (!STATIC_ITEM_LIGHT_SOURCES.containsKey(data.item()))\n                    register(data);",
+      "after": "                if (!STATIC_ITEM_LIGHT_SOURCES.containsKey(data.item()))\n                    register(data, loading);"
+    },
+    {
+      "id": "r5-local-register-helper",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "    private static void register(ItemLightSource data) {\n        var other = ITEM_LIGHT_SOURCES.get(data.item());",
+      "after": "    private static void register(ItemLightSource data, Map<Item, ItemLightSource> loading) {\n        var other = loading.get(data.item());"
+    },
+    {
+      "id": "r5-local-register-write",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "        ITEM_LIGHT_SOURCES.put(data.item(), data);",
+      "after": "        loading.put(data.item(), data);"
+    },
+    {
+      "id": "r5-synchronized-static-registration",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "    public static void registerItemLightSource(ItemLightSource data) {",
+      "after": "    public static synchronized void registerItemLightSource(ItemLightSource data) {"
+    },
+    {
+      "id": "r5-unused-block-imports",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "import com.google.gson.JsonParser;\nimport net.minecraft.block.Block;\nimport net.minecraft.block.BlockTorch;\nimport net.minecraft.client.resources.IResource;",
+      "after": "import com.google.gson.JsonParser;\nimport net.minecraft.client.resources.IResource;"
+    },
+    {
+      "id": "r5-remove-unused-radius-constants",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    private static final double MAX_RADIUS = 7.75;\n    private static final double MAX_RADIUS_SQUARED = MAX_RADIUS * MAX_RADIUS;\n    private final Set<DynamicLightSource> dynamicLightSources = new HashSet<>();",
+      "after": "    // The exact radius is centralized in LightIndex.\n    private final Set<DynamicLightSource> dynamicLightSources = new HashSet<>();"
     }
   ]
 }

@@ -59,19 +59,25 @@ public final class LightIndex {
     }
     public static double max(int x,int y,int z,double sx,double sy,double sz,int light,double current) {
         if(light<=current)return current;
-        double dx=(x+0.5)-sx,dy=(y+0.5)-sy,dz=(z+0.5)-sz;
-        double squared=dx*dx+dy*dy+dz*dz;
-        // Exact original evaluation order; no approximate distance calculation.
+        double dx=(x+0.5)-sx;
+        double squared=dx*dx;
+        if(squared>RADIUS_SQUARED)return current;
+        double dy=(y+0.5)-sy;
+        squared+=dy*dy;
+        if(squared>RADIUS_SQUARED)return current;
+        double dz=(z+0.5)-sz;
+        squared+=dz*dz;
+        // Same arithmetic order; reject only sums already beyond the radius.
         if(squared<=RADIUS_SQUARED){
             double value=(1.0-Math.sqrt(squared)/RADIUS)*light;
             if(value>current)return value;
         }
         return current;
     }
-    private static boolean fits(int x,int y,int z){
+    static boolean fits(int x,int y,int z){
         return x>=-33554432&&x<=33554431&&z>=-33554432&&z<=33554431&&y>=-2048&&y<=2047;
     }
-    private static long key(int x,int y,int z){
+    static long key(int x,int y,int z){
         return (((long)x&0x3FFFFFF)<<38)|(((long)y&0xFFF)<<26)|((long)z&0x3FFFFFF);
     }
     static int sx(long k){return (int)(k>>38);}
@@ -222,6 +228,7 @@ public final class LightIndex {
                             }
                             for(int i=common;i<previous.light.length;i++)removeCoverage(table,previous.min[i],previous.max[i],i);
                             for(int i=common;i<count;i++)addCoverage(table,lo[i],hi[i],i);
+                            table.seal();
                         }
                     }
                     if(table==null){
@@ -260,7 +267,10 @@ public final class LightIndex {
         int[] fill;
         int used;
         Table(){keys=new long[16];data=new int[16][];fill=new int[16];}
-        Table(Table previous){keys=previous.keys.clone();data=previous.data.clone();used=previous.used;}
+        Table(Table previous){
+            keys=previous.keys.clone();data=previous.data.clone();used=previous.used;
+            fill=new int[data.length];Arrays.fill(fill,-1);
+        }
         int slot(long k){
             int mask=data.length-1,i=(int)mix(k)&mask;
             while(data[i]!=null&&keys[i]!=k)i=(i+1)&mask;
@@ -274,35 +284,36 @@ public final class LightIndex {
                 int j=slot(oldKeys[i]);keys[j]=oldKeys[i];data[j]=oldData[i];fill[j]=oldFill[i];used++;
             }
         }
+        // Copy shared buckets only on their first mutation in this generation.
+        private void own(int i,int extra){
+            if(fill[i]>=0)return;
+            int n=data[i].length;
+            data[i]=Arrays.copyOf(data[i],Math.max(4,n+extra));
+            fill[i]=n;
+        }
         void append(long k,int id){
             int i=slot(k);
             if(data[i]==null){
-                if(used>=data.length/2){
-                    if(fill==null)throw new IllegalStateException("incremental capacity");
-                    grow();i=slot(k);
-                }
-                keys[i]=k;used++;data[i]=new int[fill==null?0:4];
+                if(used>=data.length/2){grow();i=slot(k);}
+                keys[i]=k;used++;data[i]=new int[4];fill[i]=0;
             }
-            if(fill==null){
-                int n=data[i].length;data[i]=Arrays.copyOf(data[i],n+1);data[i][n]=id;
-            }else{
-                int n=fill[i]++;
-                if(n==data[i].length)data[i]=Arrays.copyOf(data[i],n*2);
-                data[i][n]=id;
-            }
+            own(i,1);
+            int n=fill[i]++;
+            if(n==data[i].length)data[i]=Arrays.copyOf(data[i],Math.max(4,n*2));
+            data[i][n]=id;
         }
         void remove(long k,int id){
-            int i=slot(k);int[] old=data[i];
-            if(old==null)throw new IllegalStateException("missing bucket");
-            int at=0;while(at<old.length&&old[at]!=id)at++;
-            if(at==old.length)throw new IllegalStateException("missing source");
-            int[] next=new int[old.length-1];
-            System.arraycopy(old,0,next,0,at);
-            System.arraycopy(old,at+1,next,at,old.length-at-1);
-            data[i]=next;
+            int i=slot(k);
+            if(data[i]==null)throw new IllegalStateException("missing bucket");
+            own(i,0);
+            int[] bucket=data[i];int n=fill[i];
+            int at=0;while(at<n&&bucket[at]!=id)at++;
+            if(at==n)throw new IllegalStateException("missing source");
+            System.arraycopy(bucket,at+1,bucket,at,n-at-1);
+            fill[i]=n-1;
         }
         void seal(){
-            for(int i=0;i<data.length;i++)if(data[i]!=null&&data[i].length!=fill[i])data[i]=Arrays.copyOf(data[i],fill[i]);
+            for(int i=0;i<data.length;i++)if(data[i]!=null&&fill[i]>=0&&data[i].length!=fill[i])data[i]=Arrays.copyOf(data[i],fill[i]);
             fill=null;
         }
     }
@@ -320,6 +331,11 @@ public final class LightIndex {
             if(lit){
                 int a=(int)Math.floor(x/16),b=(int)Math.floor(y/16),c=(int)Math.floor(z/16);
                 int dx=x-a*16.0>=8?1:-1,dy=y-b*16.0>=8?1:-1,dz=z-c*16.0>=8?1:-1;
+                // Identical coverage still needs rebuilds when brightness/position
+                // changes, but no old/new set comparison is necessary.
+                if(size==8&&current[0]==key(a,b,c)&&current[6]==key(a+dx,b+dy,c+dz)){
+                    System.arraycopy(current,0,dirty,0,8);dirtyCount=8;return;
+                }
                 for(int layer=0;layer<2;layer++){
                     int yy=b+layer*dy;
                     dirty[n++]=key(a,yy,c);dirty[n++]=key(a+dx,yy,c);
