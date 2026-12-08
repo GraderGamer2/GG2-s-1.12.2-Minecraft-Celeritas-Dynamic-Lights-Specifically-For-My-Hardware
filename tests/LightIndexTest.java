@@ -15,6 +15,8 @@ public final class LightIndexTest {
         return Math.min(15,result);
     }
     public static void main(String[] args)throws Exception{
+        if(args.length>0 && args[0].equals("--vector") && !VectorBridge.available()) throw new AssertionError("vector resource unavailable");
+        if(args.length>0 && args[0].equals("--fallback") && VectorBridge.available()) throw new AssertionError("unexpected vector resource");
         Random r=new Random(7735);
         for(int n:new int[]{0,1,2,8,32,128,512})for(int trial=0;trial<20;trial++){
             LightIndex.Builder b=new LightIndex.Builder(n);double[][] data=new double[n][4];
@@ -44,6 +46,23 @@ public final class LightIndexTest {
         }
         for(int j=0;j<1000;j++){LightIndex.Builder b=new LightIndex.Builder(8);for(int i=0;i<8;i++)b.add(-16.5,0.5,0.5,j%15);ref.set(b.build());}
         for(Thread t:readers)t.join();if(failure.get()!=null)throw new AssertionError(failure.get());
-        System.out.println("LightIndex exact reference and concurrent immutable publication passed");
+        for(int n:new int[]{128,129,131,512,513}) {
+            LightIndex.Builder dense=new LightIndex.Builder(n);
+            LightIndex.Builder flat=new LightIndex.Builder(n+1);
+            double[][] data=new double[n+1][4];
+            for(int i=0;i<n;i++){
+                double x=r.nextDouble()*4-2,y=r.nextDouble()*4-2,z=r.nextDouble()*4-2;
+                int l=1+r.nextInt(14);
+                dense.add(x,y,z,l);flat.add(x,y,z,l);data[i]=new double[]{x,y,z,l};
+            }
+            flat.add(1e30,1e30,1e30,14);data[n]=new double[]{1e30,1e30,1e30,14};
+            LightIndex grid=dense.build(),fallback=flat.build();
+            for(int x=-9;x<=9;x++)for(int y=-9;y<=9;y++) {
+                double expected=reference(data,x,y,0);
+                equal(expected,grid.queryScalar(x,y,0));equal(expected,grid.query(x,y,0));
+                equal(expected,fallback.query(x,y,0));
+            }
+        }
+        System.out.println("LightIndex exact reference, optional vector/fallback and concurrent immutable publication passed");
     }
 }

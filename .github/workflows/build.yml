@@ -80,8 +80,15 @@ jobs:
           set -euo pipefail
           mkdir -p dist test-classes
           python3 scripts/apply.py upstream dist/patch-report.json
-          javac --release 21 -d test-classes upstream/src/main/java/toni/sodiumdynamiclights/LightIndex.java tests/LightIndexTest.java
-          java -cp test-classes toni.sodiumdynamiclights.LightIndexTest
+          pkg=toni/sodiumdynamiclights
+          javac --release 21 -d test-classes "upstream/src/main/java/$pkg/LightIndex.java" "upstream/src/main/java/$pkg/VectorBridge.java" tests/LightIndexTest.java
+          mkdir -p vector-classes "upstream/src/main/resources/$pkg"
+          javac --add-modules jdk.incubator.vector -d vector-classes runtime/VectorLightKernel.java
+          cp "vector-classes/$pkg/VectorLightKernel.class" "test-classes/$pkg/gg2-vector-kernel.bin"
+          cp "test-classes/$pkg/gg2-vector-kernel.bin" "upstream/src/main/resources/$pkg/gg2-vector-kernel.bin"
+          java -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
+          java -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
       - name: Build remapped mod against pinned Celeritas R13
         shell: bash
         run: |
@@ -95,9 +102,17 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/verify.py upstream dist "$UPSTREAM_TAG" "$UPSTREAM_SHA" "$POLICY"
+          # Validate the actual packaged bridge and resource, not only the source build.
+          jar=$(find dist -maxdepth 1 -name '*.jar' -print -quit)
+          mkdir -p packaged-tests
+          javac --release 21 -cp "$jar" -d packaged-tests tests/LightIndexTest.java
+          java -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --fallback
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
+          pkg=toni/sodiumdynamiclights
+          git -C upstream add -N "src/main/java/$pkg/LightIndex.java" "src/main/java/$pkg/VectorBridge.java"
           git -C upstream diff --binary > dist/source.patch
-          git -C upstream ls-files -z | tar -C upstream --null -T - -czf "$PWD/dist/dynamic-lights-source.tar.gz" --exclude='libs/*.jar'
-          # Helper is an untracked addition, preserve it in a separate policy archive.
+          git -C upstream ls-files -z | tar -C upstream --exclude='libs/*.jar' -czf "$PWD/dist/dynamic-lights-source.tar.gz" --null -T -
+          # Policy archive contains the separate Java25 vector source and reproducible build instructions.
           tar -czf dist/gg2-policy.tar.gz patches runtime tests scripts .github/workflows/build.yml
           (cd dist && sha256sum *.jar *.json *.gz source.patch > SHA256SUMS)
       - uses: actions/upload-artifact@v4

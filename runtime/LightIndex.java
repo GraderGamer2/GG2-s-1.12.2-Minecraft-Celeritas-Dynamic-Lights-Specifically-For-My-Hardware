@@ -32,12 +32,26 @@ public final class LightIndex {
         return (((long)x&0x3FFFFFF)<<38)|(((long)y&0xFFF)<<26)|((long)z&0x3FFFFFF);
     }
     public double query(int bx,int by,int bz) {
+        return query0(bx,by,bz,true);
+    }
+    public double queryScalar(int bx,int by,int bz) {
+        return query0(bx,by,bz,false);
+    }
+    private double query0(int bx,int by,int bz,boolean vector) {
         int sx=bx>>4,sy=by>>4,sz=bz>>4;
-        if (keys==null || !fits(sx,sy,sz)) return linear(bx,by,bz);
-        int slot=Arrays.binarySearch(keys,key(sx,sy,sz));
-        if(slot<0)return 0;
+        int[] ids=null;
+        if(keys!=null && fits(sx,sy,sz)){
+            int slot=Arrays.binarySearch(keys,key(sx,sy,sz));
+            if(slot<0)return 0;
+            ids=candidates[slot];
+        }
+        if(vector){
+            double value=VectorBridge.tryQuery(bx,by,bz,x,y,z,light,ids);
+            if(!Double.isNaN(value))return value;
+        }
+        if(ids==null)return linear(bx,by,bz);
         double result=0;
-        for(int i:candidates[slot]) {
+        for(int i:ids) {
             result=max(bx,by,bz,x[i],y[i],z[i],light[i],result);
             if(result>=15)return 15;
         }

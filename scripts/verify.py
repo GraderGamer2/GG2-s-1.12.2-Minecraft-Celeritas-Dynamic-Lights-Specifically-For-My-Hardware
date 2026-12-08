@@ -7,7 +7,10 @@ with zipfile.ZipFile(jar) as z:
     assert z.testzip() is None
     names=set(z.namelist())
     required={'mcmod.info','META-INF/MANIFEST.MF','META-INF/CELERITAS-DYNAMIC-LIGHTS.LICENSE','LambDynamicLights.LICENSE','celeritasdynamiclights.default.mixin.json','celeritasdynamiclights.mod.mixin.json','toni/sodiumdynamiclights/LightIndex.class','toni/sodiumdynamiclights/SodiumDynamicLights.class'}
+    required.update({'toni/sodiumdynamiclights/VectorBridge.class','toni/sodiumdynamiclights/gg2-vector-kernel.bin'})
     assert required<=names,required-names
+    assert int.from_bytes(z.read('toni/sodiumdynamiclights/gg2-vector-kernel.bin')[6:8],'big')==69
+    assert 'toni/sodiumdynamiclights/VectorLightKernel.class' not in names
     manifest=z.read('META-INF/MANIFEST.MF').decode()
     assert 'ModType: CRL' in manifest and 'FMLCorePlugin:' in manifest
     assert not any(n.startswith('org/embeddedt/') or n.startswith('org/taumc/celeritas/') for n in names)

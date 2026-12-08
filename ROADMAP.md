@@ -1,6 +1,6 @@
 # GG2 Celeritas Dynamic Lights — planning handoff (2026-12-08)
 
-Status: planning only. This is the dedicated Dynamic Lights repository. Core Celeritas R13 CI passed (48001331391); no Dynamic Lights implementation or builds authorized yet. Use a persistent exact-context patch layer; do not integrate the two mods or change core code without a separate reviewed need.
+Status: R1 candidate committed; CI and physical validation pending. This is the dedicated Dynamic Lights repository. Core Celeritas R13 CI passed (48001331391). Use a persistent exact-context patch layer; do not integrate the two mods or change core code without a separate reviewed need.
 
 ## Scope and invariants
 - Minecraft 1.12.2 Cleanroom only, Debian 13 GNOME Wayland, Ryzen 7 7735HS (Zen 3+, AVX2, 8C/16T), Radeon 680M (RDNA2, shared memory, RadeonSI OpenGL), owner's Java25 JRE. Distant Horizons stays untouched.
@@ -18,12 +18,12 @@ Status: planning only. This is the dedicated Dynamic Lights repository. Core Cel
 ### P0 — reproducible baseline / source audit
 - [ ] Inventory all Java/mixin/resource/build paths, review main vs latest release, optional mod hooks (CodeChickenLib, Galacticraft, Fluidlogged API, RLFoliage, Actinium), API/config transitions and upstream issues.
 - [ ] Baseline upstream build and pure-Java tests; deterministic synthetic scenarios; capture local target baseline if owner provides data. Identify exact R13 JAR and checksum.
-- [ ] Establish patch engine with exact context, drift rejection, unique IDs, all-or-nothing apply, report and provenance. Preserve existing releases. Setup cache and CI in same first implementation push; avoid separate tiny revisions.
+- [x] Establish patch engine with exact context, drift rejection, unique IDs, all-or-nothing apply, report and provenance. Preserve existing releases. Setup cache and CI in same first implementation push; avoid separate tiny revisions.
 
 ### P1 — correctness + direct fast paths
 - [ ] Exception-safe lock release; avoid nested/repeated membership lookup; remove all matching sources, safely schedule cleanup outside registry lock only after lifecycle/ordering audit. Ensure source reset/re-enable works, no ghost lighting, world transitions and disconnect cleanup. Verify source equality semantics before replacing HashSet iteration.
-- [ ] Empty active-light and disabled-mode early exits where existing output semantics identical; avoid unnecessary world state and allocation; safe light upper-bound pruning (only with exact max/clamp behavior), preserve all sky/block/nonstandard bits. Primitive coordinate overload with exact floor behavior for negative/large positions and unchanged mod API; avoid duplicate item lookup only if callback semantics justified.
-- [ ] Audit timer monotonic conversion and clock regression handling without changing delays or update responsiveness.
+- [x] Empty active-light and disabled-mode early exits where existing output semantics identical; avoid unnecessary world state and allocation; safe light upper-bound pruning (only with exact max/clamp behavior), preserve all sky/block/nonstandard bits. Primitive coordinate overload with exact floor behavior for negative/large positions and unchanged mod API; avoid duplicate item lookup only if callback semantics justified.
+- [x] Audit timer monotonic conversion and clock regression handling without changing delays or update responsiveness.
 
 ### P2 — primary architectural optimization: local queries
 - [ ] Build immutable versioned per-world source samples containing primitive x/y/z/luminance; no mutable Entity/TileEntity reads from chunk workers. Flat primitive arrays, reusable owner-thread builders, safe atomic publication, one captured generation per query. Explicitly distinguish live lookup semantics from snapshot cadence; opt in until publication/lighting equivalence proven.
@@ -69,3 +69,7 @@ The independent repository and planning documents now exist. Perform P0–P5 tog
 - ZIP CRC integrity verified; 51 class files, all major version 65 (Java 21).
 - mcmod.info declares Minecraft 1.12.2, version 1.2.11, modid celeritasdynamiclights; manifest ModType CRL and coremod/mixin entries present.
 - This is an owner-supplied reference, not independently verified byte-identical to the official release. No binary has been committed or executed. Compare against the official release asset at implementation time and use tagged source for building.
+
+## Consolidated R1 correction and Java25 SIMD candidate
+
+33 guarded transformations. Atomic world+index publication and membership epoch prevent publishing a captured old membership after mutation; source callbacks and predicate evaluation moved outside registry locks; removal cleanup attempts all callbacks. Monotonic per-source intervals use elapsed nanoseconds, including first update. Archive generation fixed (GNU tar positional options) and new source files included in diff/source archive. Added optional Java25 256-bit DoubleVector distance kernel: isolated .bin resource, stable scalar sqrt and ordered max, scalar tail and fallback, no FMA, no forced module. Enabled only with `-Dgg2.dynamiclights.spatialIndex=true -Dgg2.dynamiclights.vectorQueries=true --add-modules=jdk.incubator.vector` on a JRE containing that module. Threshold >=128 candidates, benchmark on target before adoption. Ordinary classes stay Java21 (major 65); the embedded optional Java25 kernel is major 69, not visible to mixin scanning. CI tests both modes before and after remap; actual CI and physical validation pending. No claim of actual AVX2 instructions or performance. Initial push queued before the archive defect was found; this corrective push is required, not a manual retry. GPU specialization, full lifecycle tests, whole-game tuning and generation cache remain open.

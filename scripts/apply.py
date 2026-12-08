@@ -14,9 +14,12 @@ for p in spec['patches']:
     if not p['before'] or p['before']==p['after'] or s.count(p['before'])!=1 or p['after'] in s: raise ValueError('Upstream drift: '+p['id'])
     pending[target]=s.replace(p['before'],p['after'],1)
     report.append({'id':p['id'],'path':p['path']})
-new=root/'src/main/java/toni/sodiumdynamiclights/LightIndex.java'
-if new.exists(): raise ValueError('Upstream owns new helper path')
+helpers={}
+for name in ('LightIndex.java','VectorBridge.java'):
+    new=root/'src/main/java/toni/sodiumdynamiclights'/name
+    if new.exists() or not new.parent.resolve().is_relative_to(root): raise ValueError('Upstream owns new helper path')
+    helpers[new]=(policy/'runtime'/name).read_text()
 for target,s in pending.items(): target.write_text(s)
-new.write_text((policy/'runtime/LightIndex.java').read_text())
+for target,s in helpers.items(): target.write_text(s)
 subprocess.run(['git','-C',str(root),'diff','--check'],check=True)
 pathlib.Path(sys.argv[2]).write_text(json.dumps(report,indent=2)+'\n')
