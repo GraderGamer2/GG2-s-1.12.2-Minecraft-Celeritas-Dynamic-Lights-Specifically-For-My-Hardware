@@ -7,6 +7,7 @@ import java.lang.invoke.MethodType;
 final class VectorBridge {
     private static final boolean ENABLED=Boolean.getBoolean("gg2.dynamiclights.vectorQueries");
     private static final int MIN_CANDIDATES=Math.clamp(Integer.getInteger("gg2.dynamiclights.vectorMinCandidates",128),32,4096);
+    private static final boolean ADAPTIVE=Boolean.getBoolean("gg2.dynamiclights.adaptiveVector");
     private static final String NAME="toni.sodiumdynamiclights.VectorLightKernel";
     private VectorBridge(){}
     private static final class Holder { static volatile MethodHandle handle=load(); }
@@ -28,7 +29,14 @@ final class VectorBridge {
     }
     static boolean available(){return ENABLED && Holder.handle!=null;}
     static double tryQuery(int bx,int by,int bz,double[] x,double[] y,double[] z,int[] light,int[] ids){
-        if(!ENABLED || (ids==null?light.length:ids.length)<MIN_CANDIDATES)return Double.NaN;
+        int count=ids==null?light.length:ids.length;
+        if(!ENABLED || count<MIN_CANDIDATES)return Double.NaN;
+        // Conservative opt-in workload heuristic, no timers or profiling.
+        if(ADAPTIVE && ids!=null && count<Math.min(4096,MIN_CANDIDATES*2)){
+            int contiguous=0;
+            for(int i=1;i<Math.min(count,16);i++)if(ids[i]==ids[i-1]+1)contiguous++;
+            if(contiguous<12)return Double.NaN;
+        }
         MethodHandle h=Holder.handle;
         if(h==null)return Double.NaN;
         try{return (double)h.invokeExact(bx,by,bz,x,y,z,light,ids);}

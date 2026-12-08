@@ -90,7 +90,7 @@ jobs:
           java -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
           java -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
-          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -Dgg2.dynamiclights.adaptiveVector=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
       - name: Build remapped mod against pinned Celeritas R13
         shell: bash
         run: |
@@ -110,7 +110,7 @@ jobs:
           javac --release 21 -cp "$jar" -d packaged-tests tests/LightIndexTest.java tests/LightIndexBench.java
           java -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --fallback
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
-          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -Dgg2.dynamiclights.regionalCache=true -Dgg2.dynamiclights.adaptiveVector=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
           pkg=toni/sodiumdynamiclights
           git -C upstream add -N "src/main/java/$pkg/LightIndex.java" "src/main/java/$pkg/VectorBridge.java"
           git -C upstream diff --binary > dist/source.patch

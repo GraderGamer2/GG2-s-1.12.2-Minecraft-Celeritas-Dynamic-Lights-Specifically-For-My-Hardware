@@ -8,8 +8,14 @@ public final class VectorLightKernel {
     private static final double R=7.75,R2=R*R;
     private static final boolean PRUNE=Boolean.getBoolean("gg2.dynamiclights.vectorPrune");
     private VectorLightKernel(){}
-    private static DoubleVector load(double[] v,int[] ids,int offset){
-        return ids==null?DoubleVector.fromArray(S,v,offset):DoubleVector.fromArray(S,v,0,ids,offset);
+    private static DoubleVector load(double[] v,int[] ids,int offset,int contiguous){
+        return contiguous>=0?DoubleVector.fromArray(S,v,contiguous):DoubleVector.fromArray(S,v,0,ids,offset);
+    }
+    private static int contiguousStart(int[] ids,int offset){
+        if(ids==null)return offset;
+        int first=ids[offset];
+        for(int lane=1;lane<S.length();lane++)if(ids[offset+lane]!=first+lane)return -1;
+        return first;
     }
     public static double query(int bx,int by,int bz,double[] x,double[] y,double[] z,int[] light,int[] ids){
         int n=ids==null?light.length:ids.length;
@@ -22,7 +28,8 @@ public final class VectorLightKernel {
                 for(int lane=0;lane<S.length();lane++)if(light[ids==null?i+lane:ids[i+lane]]>best){any=true;break;}
                 if(!any)continue;
             }
-            DoubleVector dx=px.sub(load(x,ids,i)),dy=py.sub(load(y,ids,i)),dz=pz.sub(load(z,ids,i));
+            int contiguous=contiguousStart(ids,i);
+            DoubleVector dx=px.sub(load(x,ids,i,contiguous)),dy=py.sub(load(y,ids,i,contiguous)),dz=pz.sub(load(z,ids,i,contiguous));
             DoubleVector d=dx.mul(dx).add(dy.mul(dy)).add(dz.mul(dz));
             for(int lane=0;lane<S.length();lane++){
                 int j=ids==null?i+lane:ids[i+lane];

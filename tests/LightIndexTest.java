@@ -65,6 +65,7 @@ public final class LightIndexTest {
         }
         incrementalAndCache(r);
         regionalCache(r);
+        membershipChanges(r);
         sectionTracking(r);
         System.out.println("LightIndex exact reference, incremental buckets, cache invalidation, section union, vector/fallback and concurrent publication passed");
     }
@@ -162,5 +163,35 @@ public final class LightIndexTest {
         if(regional&&independent.cacheToken(4801,1,1)==prior.cacheToken(4801,1,1))
             throw new AssertionError("independent generation token");
         equal(independent.linear(4801,1,1),independent.queryCached(4801,1,1));
+    }
+
+    static void membershipChanges(Random r){
+        LightIndex.Builder builder=new LightIndex.Builder(127);
+        double[][] samples=new double[160][4];
+        for(int i=0;i<samples.length;i++)samples[i]=new double[]{48*i+1.25,1.25,1.25,1+i%14};
+        LightIndex prior=null;
+        for(int frame=0;frame<100;frame++){
+            int n=frame%2==0?126:127;
+            builder.reset(n);
+            double[][] data=new double[n][4];
+            for(int i=0;i<n;i++){
+                int id=frame%5==4?(i+1)%n:i;
+                data[i]=samples[id];builder.add(data[i][0],data[i][1],data[i][2],(int)data[i][3]);
+            }
+            LightIndex next=builder.build(prior);
+            if(frame==1&&!next.sharesBucket(prior,12,0,0))throw new AssertionError("append lost unaffected bucket");
+            for(int i=0;i<160;i++){
+                int x=48*i+1,y=1,z=1;
+                equal(reference(data,x,y,z),next.queryCached(x,y,z));
+                equal(reference(data,x,y,z),next.queryScalar(x,y,z));
+                if(prior!=null)equal(prior.linear(x,y,z),prior.queryCached(x,y,z));
+            }
+            for(int x:new int[]{Integer.MIN_VALUE,Integer.MAX_VALUE,-33554433,33554432}){
+                equal(next.linear(x,1,1),next.queryCached(x,1,1));
+            }
+            for(int y:new int[]{-2049,2048,Integer.MIN_VALUE,Integer.MAX_VALUE})
+                equal(next.linear(1,y,1),next.queryCached(1,y,1));
+            prior=next;
+        }
     }
 }

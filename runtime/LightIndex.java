@@ -20,17 +20,24 @@ public final class LightIndex {
         this.x=x;this.y=y;this.z=z;this.light=light;this.min=min;this.max=max;this.table=table;
         if(REGIONAL_CACHE&&table!=null){
             bucketTokens=new Object[table.data.length];
+            // Compare each sample once, not once per overlapping bucket.
+            boolean[] unchanged=null;
+            if(previous!=null&&previous.bucketTokens!=null){
+                int common=Math.min(light.length,previous.light.length);
+                unchanged=new boolean[common];
+                for(int i=0;i<common;i++)unchanged[i]=sameSample(previous,i);
+            }
             for(int slot=0;slot<table.data.length;slot++){
                 int[] ids=table.data[slot];
                 if(ids==null||ids.length==0)continue;
                 Object token=null;
-                if(previous!=null&&previous.bucketTokens!=null){
-                    int oldSlot=previous.table.slot(table.keys[slot]);
+                if(unchanged!=null){
+                    int oldSlot=table==previous.table?slot:previous.table.slot(table.keys[slot]);
                     int[] oldIds=previous.table.data[oldSlot];
                     if(oldIds!=null&&Arrays.equals(ids,oldIds)){
                         boolean same=true;
                         for(int id:ids){
-                            if(!sameSample(previous,id)){same=false;break;}
+                            if(id>=unchanged.length||!unchanged[id]){same=false;break;}
                         }
                         if(same)token=previous.bucketTokens[oldSlot];
                     }
@@ -54,6 +61,7 @@ public final class LightIndex {
         if(light<=current)return current;
         double dx=(x+0.5)-sx,dy=(y+0.5)-sy,dz=(z+0.5)-sz;
         double squared=dx*dx+dy*dy+dz*dz;
+        // Exact original evaluation order; no approximate distance calculation.
         if(squared<=RADIUS_SQUARED){
             double value=(1.0-Math.sqrt(squared)/RADIUS)*light;
             if(value>current)return value;
@@ -92,16 +100,20 @@ public final class LightIndex {
             if(ids==null||ids.length==0)return 0;
             if(bucketTokens!=null)token=bucketTokens[slot];
         }
+        // Full signed 26/12/26 coordinates; extreme coordinates bypass the
+        // cache rather than aliasing a representable block.
+        if(!fits(bx,by,bz))return evaluate(bx,by,bz,ids,true);
+        long packed=key(bx,by,bz);
         SampleCache cache=CACHES.get();
-        int slot=(int)mix(((long)bx*0x9e3779b97f4a7c15L)^((long)by*0xc2b2ae3d27d4eb4fL)^bz)&255;
-        if(cache.tokens[slot]==token&&cache.x[slot]==bx&&cache.y[slot]==by&&cache.z[slot]==bz)return cache.values[slot];
+        int slot=(int)mix(packed)&255;
+        if(cache.tokens[slot]==token&&cache.positions[slot]==packed)return cache.values[slot];
         double value=evaluate(bx,by,bz,ids,true);
-        cache.x[slot]=bx;cache.y[slot]=by;cache.z[slot]=bz;cache.values[slot]=value;cache.tokens[slot]=token;
+        cache.positions[slot]=packed;cache.values[slot]=value;cache.tokens[slot]=token;
         return value;
     }
     private static final class SampleCache{
         final Object[] tokens=new Object[256];
-        final int[] x=new int[256],y=new int[256],z=new int[256];
+        final long[] positions=new long[256];
         final double[] values=new double[256];
     }
     private double query0(int bx,int by,int bz,boolean vector){
@@ -150,7 +162,11 @@ public final class LightIndex {
             x=new double[capacity];y=new double[capacity];z=new double[capacity];light=new int[capacity];
         }
         public void reset(int capacity){
-            if(capacity>light.length||light.length>16384&&capacity<light.length/2)allocate(capacity);
+            if(capacity>light.length){
+                // Avoid repeated near-identical allocations during gradual growth.
+                int grown=(int)Math.min(Integer.MAX_VALUE-8L,light.length+Math.max(16L,light.length/2L));
+                allocate(Math.max(capacity,grown));
+            }else if(light.length>16384&&capacity<light.length/2)allocate(capacity);
             count=0;
         }
         public void add(double sx,double sy,double sz,int luminance){
@@ -179,9 +195,10 @@ public final class LightIndex {
                 lo=previous.min;hi=previous.max;table=previous.table;
             }else if(count>=8&&count<=16384){
                 lo=new long[count];hi=new long[count];
-                boolean canReuseBounds=sameCount&&previous.table!=null;
+                boolean canReuseBounds=previous!=null&&previous.table!=null;
+                int common=canReuseBounds?Math.min(count,previous.light.length):0;
                 for(int i=0;i<count;i++){
-                    if(canReuseBounds&&samePosition(previous,i)){
+                    if(i<common&&samePosition(previous,i)){
                         lo[i]=previous.min[i];hi[i]=previous.max[i];continue;
                     }
                     double ax=Math.floor((x[i]-RADIUS)/16),bx=Math.floor((x[i]+RADIUS)/16);
@@ -193,16 +210,18 @@ public final class LightIndex {
                 if(lo!=null){
                     int changed=count;
                     if(canReuseBounds){
-                        changed=0;
-                        for(int i=0;i<count;i++)if(lo[i]!=previous.min[i]||hi[i]!=previous.max[i])changed++;
+                        changed=Math.abs(count-previous.light.length);
+                        for(int i=0;i<common;i++)if(lo[i]!=previous.min[i]||hi[i]!=previous.max[i])changed++;
                         if(changed==0){table=previous.table;lo=previous.min;hi=previous.max;}
                         else if(changed<=Math.max(8,count/8)&&previous.table.used+(long)changed*8<=previous.table.data.length/2){
                             table=new Table(previous.table);
-                            for(int i=0;i<count;i++){
+                            for(int i=0;i<common;i++){
                                 if(lo[i]==previous.min[i]&&hi[i]==previous.max[i])continue;
                                 changeCoverage(table,previous.min[i],previous.max[i],lo[i],hi[i],i,false);
                                 changeCoverage(table,lo[i],hi[i],previous.min[i],previous.max[i],i,true);
                             }
+                            for(int i=common;i<previous.light.length;i++)removeCoverage(table,previous.min[i],previous.max[i],i);
+                            for(int i=common;i<count;i++)addCoverage(table,lo[i],hi[i],i);
                         }
                     }
                     if(table==null){
@@ -219,6 +238,10 @@ public final class LightIndex {
         private static void addCoverage(Table table,long lo,long hi,int id){
             for(int a=sx(lo);a<=sx(hi);a++)for(int b=sy(lo);b<=sy(hi);b++)for(int c=sz(lo);c<=sz(hi);c++)
                 table.append(key(a,b,c),id);
+        }
+        private static void removeCoverage(Table table,long lo,long hi,int id){
+            for(int a=sx(lo);a<=sx(hi);a++)for(int b=sy(lo);b<=sy(hi);b++)for(int c=sz(lo);c<=sz(hi);c++)
+                table.remove(key(a,b,c),id);
         }
         private static void changeCoverage(Table table,long lo,long hi,long otherLo,long otherHi,int id,boolean add){
             for(int a=sx(lo);a<=sx(hi);a++)for(int b=sy(lo);b<=sy(hi);b++)for(int c=sz(lo);c<=sz(hi);c++){

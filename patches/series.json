@@ -391,6 +391,96 @@
       "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
       "before": "tracker.update(this.posX, this.sdl$getDynamicLightY(), this.posZ, luminance > 0);",
       "after": "tracker.update(currentX, currentY, currentZ, luminance > 0);"
+    },
+    {
+      "id": "r4-retired-index-field",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    private volatile IndexedFrame indexedFrame;\n    private long membershipEpoch;",
+      "after": "    private volatile IndexedFrame indexedFrame;\n    // A retired frame is never queried; it is only a same-world rebuild seed.\n    private volatile IndexedFrame rebuildSeed;\n    private long membershipEpoch;"
+    },
+    {
+      "id": "r4-membership-rebuild-seed",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        this.membershipEpoch++;\n        this.indexedFrame = null;\n        this.cachedMembership = null;\n        this.activeCount = this.dynamicLightSources.size();",
+      "after": "        this.membershipEpoch++;\n        IndexedFrame previous = this.indexedFrame;\n        this.indexedFrame = null;\n        this.cachedMembership = null;\n        this.activeCount = this.dynamicLightSources.size();\n        if (this.activeCount == 0) this.rebuildSeed = null;\n        else if (previous != null) this.rebuildSeed = previous;"
+    },
+    {
+      "id": "r4-disabled-seed-release",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "            this.lastUpdateCount = 0;\n            this.indexedFrame = null;\n            if (INDEXED) INDEX_BUILDERS.remove();",
+      "after": "            this.lastUpdateCount = 0;\n            this.indexedFrame = null;\n            this.rebuildSeed = null;\n            if (INDEXED) INDEX_BUILDERS.remove();"
+    },
+    {
+      "id": "r4-index-seed-use",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "            IndexedFrame previousFrame = this.indexedFrame;\n            LightIndex previousIndex = previousFrame != null && previousFrame.world() == world ? previousFrame.index() : null;\n            LightIndex snapshot = builder.build(previousIndex);",
+      "after": "            IndexedFrame previousFrame = this.indexedFrame;\n            IndexedFrame seed = previousFrame != null ? previousFrame : this.rebuildSeed;\n            LightIndex previousIndex = seed != null && seed.world() == world ? seed.index() : null;\n            LightIndex snapshot = builder.build(previousIndex);"
+    },
+    {
+      "id": "r4-seed-release-after-publish",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "                    if (this.indexedFrame != previousFrame || previousFrame == null || snapshot != previousIndex)\n                        this.indexedFrame = new IndexedFrame(world, snapshot);",
+      "after": "                    if (this.indexedFrame != previousFrame || previousFrame == null || snapshot != previousIndex)\n                        this.indexedFrame = new IndexedFrame(world, snapshot);\n                    this.rebuildSeed = null;"
+    },
+    {
+      "id": "r4-luminance-first-snapshot",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "                    builder.add(source.sdl$getDynamicLightX(), source.sdl$getDynamicLightY(),\n                        source.sdl$getDynamicLightZ(), source.sdl$getLuminance());",
+      "after": "                    int luminance = source.sdl$getLuminance();\n                    if (luminance > 0) builder.add(source.sdl$getDynamicLightX(), source.sdl$getDynamicLightY(),\n                        source.sdl$getDynamicLightZ(), luminance);"
+    },
+    {
+      "id": "r4-nonemitter-empty-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        boolean enabled = lightSource.sdl$isDynamicLightEnabled();\n        int luminance = lightSource.sdl$getLuminance();",
+      "after": "        int luminance = lightSource.sdl$getLuminance();\n        if (luminance <= 0 && INSTANCE.activeCount == 0) return;\n        boolean enabled = lightSource.sdl$isDynamicLightEnabled();"
+    },
+    {
+      "id": "r4-empty-removal",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void removeLightSource(@NotNull DynamicLightSource lightSource) {\n        boolean removed;",
+      "after": "    public void removeLightSource(@NotNull DynamicLightSource lightSource) {\n        if (this.activeCount == 0) return;\n        boolean removed;"
+    },
+    {
+      "id": "r4-empty-filter-removal",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void removeLightSources(@NotNull Predicate<DynamicLightSource> filter) {\n        DynamicLightSource[] snapshot;",
+      "after": "    public void removeLightSources(@NotNull Predicate<DynamicLightSource> filter) {\n        if (this.activeCount == 0) return;\n        DynamicLightSource[] snapshot;"
+    },
+    {
+      "id": "r4-filter-snapshot-reuse",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        DynamicLightSource[] snapshot;\n        this.lightSourcesLock.readLock().lock();\n        try {\n            snapshot = this.dynamicLightSources.toArray(new DynamicLightSource[0]);\n        } finally {\n            this.lightSourcesLock.readLock().unlock();\n        }\n        List<DynamicLightSource> matches = new ArrayList<>();",
+      "after": "        DynamicLightSource[] snapshot = snapshotSources().sources();\n        List<DynamicLightSource> matches = new ArrayList<>();"
+    },
+    {
+      "id": "r4-empty-world-query",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        World world = Minecraft.getMinecraft().world;\n        if (INDEXED && frame != null && frame.world() == world) return frame.index().query(x, y, z);",
+      "after": "        World world = Minecraft.getMinecraft().world;\n        if (world == null) return 0;\n        if (INDEXED && frame != null && frame.world() == world) return frame.index().query(x, y, z);"
+    },
+    {
+      "id": "r4-null-world-tick",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "        if (this.world.isRemote) {\n            if (this.isDead) {",
+      "after": "        if (this.world != null && this.world.isRemote) {\n            if (this.isDead) {"
+    },
+    {
+      "id": "r4-null-world-remove",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "        if (this.world.isRemote)\n            this.sdl$setDynamicLightEnabled(false);",
+      "after": "        if (this.world != null && this.world.isRemote)\n            this.sdl$setDynamicLightEnabled(false);"
+    },
+    {
+      "id": "r4-invalid-tile-retirement",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "        if (!this.tileEntityInvalid) {\n            this.luminance = DynamicLightHandlers.getLuminanceFrom((TileEntity) (Object) this);",
+      "after": "        if (this.tileEntityInvalid) {\n            this.luminance = 0;\n            SodiumDynamicLights.updateTracking(this);\n            return;\n        }\n        {\n            this.luminance = DynamicLightHandlers.getLuminanceFrom((TileEntity) (Object) this);"
+    },
+    {
+      "id": "r4-single-item-read",
+      "path": "src/main/java/dev/lambdaurora/lambdynlights/api/item/ItemLightSources.java",
+      "before": "        ItemLightSource data = ITEM_LIGHT_SOURCES.get(stack.getItem());\n\n        if (data != null) {\n            return data.getLuminance(stack, submergedInWater);\n        } else if (stack.getItem() instanceof ItemBlock blockItem) {",
+      "after": "        Item item = stack.getItem();\n        ItemLightSource data = ITEM_LIGHT_SOURCES.get(item);\n\n        if (data != null) {\n            return data.getLuminance(stack, submergedInWater);\n        } else if (item instanceof ItemBlock blockItem) {"
     }
   ]
 }
