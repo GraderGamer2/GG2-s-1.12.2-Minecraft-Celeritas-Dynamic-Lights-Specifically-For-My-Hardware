@@ -301,6 +301,96 @@
       "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
       "before": "import net.minecraft.util.EnumFacing;\nimport net.minecraft.util.math.BlockPos;\n",
       "after": "// GG2 removed unused facing import\nimport net.minecraft.util.math.BlockPos;\n"
+    },
+    {
+      "id": "r3-no-routine-initialization-log",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        DynamicLightHandlers.registerDefaultHandlers();\n        LOGGER.info(\"Initializing SodiumDynamicLights...\");",
+      "after": "        DynamicLightHandlers.registerDefaultHandlers();\n        // Keep actionable warnings/errors, not routine startup chatter."
+    },
+    {
+      "id": "r3-no-actinium-info-log",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "                LOGGER.info(\"Actinium Celeritas detected, setting fastBlockRenderer property to true\");\n                System.setProperty(\"celeritas.useVintageFastBlockRenderer\", \"true\");",
+      "after": "                // Upstream Actinium-only compatibility behavior; no change for Celeritas.\n                System.setProperty(\"celeritas.useVintageFastBlockRenderer\", \"true\");"
+    },
+    {
+      "id": "r3-disabled-source-cleanup",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled()) {\n            this.indexedFrame = null;\n            if (INDEXED) INDEX_BUILDERS.remove();\n            return;\n        }",
+      "after": "        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled()) {\n            // Retire previously emitting sources once when disabled. Queries\n            // already return zero; clear their previous dirty sections too.\n            if (this.activeCount != 0) clearLightSources();\n            this.lastUpdateCount = 0;\n            this.indexedFrame = null;\n            if (INDEXED) INDEX_BUILDERS.remove();\n            return;\n        }"
+    },
+    {
+      "id": "r3-disabled-tracking-fast-path",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public static void updateTracking(@NotNull DynamicLightSource lightSource) {\n        boolean enabled = lightSource.sdl$isDynamicLightEnabled();",
+      "after": "    public static void updateTracking(@NotNull DynamicLightSource lightSource) {\n        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled()) return;\n        boolean enabled = lightSource.sdl$isDynamicLightEnabled();"
+    },
+    {
+      "id": "r3-clear-atomic-membership",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void clearLightSources() {\n        removeLightSources(source -> true);\n        this.indexedFrame = null;\n    }",
+      "after": "    public void clearLightSources() {\n        DynamicLightSource[] removed;\n        this.lightSourcesLock.writeLock().lock();\n        try {\n            removed = this.dynamicLightSources.toArray(new DynamicLightSource[0]);\n            this.dynamicLightSources.clear();\n            membershipChanged();\n        } finally {\n            this.lightSourcesLock.writeLock().unlock();\n        }\n        cleanupRemoved(java.util.Arrays.asList(removed));\n    }"
+    },
+    {
+      "id": "r3-share-removal-cleanup",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        Throwable first = null;\n        for (DynamicLightSource source : removed) {",
+      "after": "        cleanupRemoved(removed);\n    }\n\n    private void cleanupRemoved(List<DynamicLightSource> removed) {\n        Throwable first = null;\n        for (DynamicLightSource source : removed) {"
+    },
+    {
+      "id": "r3-world-recheck-registration",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "            if (this.dynamicLightSources.add(lightSource)) membershipChanged();",
+      "after": "            if (world == Minecraft.getMinecraft().world && DynamicLightsConfig.dynamicLightsMode.isEnabled()\n                    && this.dynamicLightSources.add(lightSource)) membershipChanged();"
+    },
+    {
+      "id": "r3-no-per-entity-clock-init",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "private long sodiumdynamiclights$lastUpdate = System.nanoTime() - 500_000_000L;",
+      "after": "private long sodiumdynamiclights$lastUpdate;"
+    },
+    {
+      "id": "r3-first-entity-update-sentinel",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "if (currentTime - this.sodiumdynamiclights$lastUpdate < mode.getDelay() * 1_000_000L) {",
+      "after": "if (this.sodiumdynamiclights$lastUpdate != 0L\n                    && currentTime - this.sodiumdynamiclights$lastUpdate < mode.getDelay() * 1_000_000L) {"
+    },
+    {
+      "id": "r3-no-per-tile-clock-init",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "private long lastUpdate = System.nanoTime() - 500_000_000L;",
+      "after": "private long lastUpdate;"
+    },
+    {
+      "id": "r3-first-tile-update-sentinel",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "if (currentTime - this.lastUpdate < mode.getDelay() * 1_000_000L) {",
+      "after": "if (this.lastUpdate != 0L && currentTime - this.lastUpdate < mode.getDelay() * 1_000_000L) {"
+    },
+    {
+      "id": "r3-remove-unused-shadow-fields",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "    @Shadow\n    public int chunkCoordX;\n\n    @Shadow\n    public int chunkCoordY;\n\n    @Shadow\n    public int chunkCoordZ;\n\n    @Shadow\n    public abstract String getName();\n\n    @Unique\n    protected int sodiumdynamiclights$luminance = 0;",
+      "after": "    // Section tracking no longer needs cached vanilla chunk-coordinate shadows.\n    @Unique\n    protected int sodiumdynamiclights$luminance = 0;"
+    },
+    {
+      "id": "r3-single-eye-position-sample",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "        double deltaX = this.posX - this.sodiumdynamiclights$prevX;\n        double deltaY = this.sdl$getDynamicLightY() - this.sodiumdynamiclights$prevY;\n        double deltaZ = this.posZ - this.sodiumdynamiclights$prevZ;",
+      "after": "        double currentX = this.posX, currentY = this.sdl$getDynamicLightY(), currentZ = this.posZ;\n        double deltaX = currentX - this.sodiumdynamiclights$prevX;\n        double deltaY = currentY - this.sodiumdynamiclights$prevY;\n        double deltaZ = currentZ - this.sodiumdynamiclights$prevZ;"
+    },
+    {
+      "id": "r3-reuse-sampled-position",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "            this.sodiumdynamiclights$prevX = this.posX;\n            this.sodiumdynamiclights$prevY = this.sdl$getDynamicLightY();\n            this.sodiumdynamiclights$prevZ = this.posZ;",
+      "after": "            this.sodiumdynamiclights$prevX = currentX;\n            this.sodiumdynamiclights$prevY = currentY;\n            this.sodiumdynamiclights$prevZ = currentZ;"
+    },
+    {
+      "id": "r3-consistent-tracker-position",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "tracker.update(this.posX, this.sdl$getDynamicLightY(), this.posZ, luminance > 0);",
+      "after": "tracker.update(currentX, currentY, currentZ, luminance > 0);"
     }
   ]
 }

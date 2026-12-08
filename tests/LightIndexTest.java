@@ -64,6 +64,7 @@ public final class LightIndexTest {
             }
         }
         incrementalAndCache(r);
+        regionalCache(r);
         sectionTracking(r);
         System.out.println("LightIndex exact reference, incremental buckets, cache invalidation, section union, vector/fallback and concurrent publication passed");
     }
@@ -126,5 +127,40 @@ public final class LightIndexTest {
             if(!current.equals(expected)||!dirty.equals(union)||dirty.size()!=tracker.dirtyCount())throw new AssertionError("dirty section union");
             old=expected;
         }
+    }
+
+    static void regionalCache(Random r){
+        int n=127;
+        LightIndex.Builder b=new LightIndex.Builder(n);
+        double[][] lights=new double[n][4];
+        for(int i=0;i<n;i++)lights[i]=new double[]{48*i+1.25,1.25,1.25,12};
+        LightIndex prior=null;
+        boolean regional=Boolean.getBoolean("gg2.dynamiclights.regionalCache");
+        for(int frame=0;frame<80;frame++){
+            b.reset(n);
+            if(frame>0){
+                int id=frame%8;
+                lights[id][3]=1+r.nextInt(14);
+                if(frame%3==0)lights[id][0]+=17;
+                if(frame%7==0)lights[id][1]-=16;
+            }
+            for(double[] s:lights)b.add(s[0],s[1],s[2],(int)s[3]);
+            LightIndex next=b.build(prior);
+            if(prior!=null&&regional&&next.cacheToken(4801,1,1)!=prior.cacheToken(4801,1,1))
+                throw new AssertionError("unchanged distant region lost token");
+            for(int i=0;i<n;i++){
+                int x=(int)lights[i][0],y=(int)lights[i][1],z=(int)lights[i][2];
+                if(prior!=null)equal(prior.linear(x,y,z),prior.queryCached(x,y,z));
+                equal(reference(lights,x,y,z),next.queryCached(x,y,z));
+                equal(next.linear(x,y,z),next.queryCached(x,y,z));
+            }
+            prior=next;
+        }
+        // Same coordinates, different independent world/index: no token sharing.
+        b.reset(n);for(double[] s:lights)b.add(s[0],s[1],s[2],2);
+        LightIndex independent=b.build();
+        if(regional&&independent.cacheToken(4801,1,1)==prior.cacheToken(4801,1,1))
+            throw new AssertionError("independent generation token");
+        equal(independent.linear(4801,1,1),independent.queryCached(4801,1,1));
     }
 }
