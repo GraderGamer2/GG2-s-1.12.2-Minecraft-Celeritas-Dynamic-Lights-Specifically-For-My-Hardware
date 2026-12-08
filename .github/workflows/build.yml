@@ -1,0 +1,127 @@
+name: Patch and build Dynamic Lights 1.12.2
+on:
+  push:
+    branches: [main]
+    paths: ['patches/**', 'runtime/**', 'tests/**', 'scripts/**', '.github/workflows/build.yml']
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: dynamic-lights-autopatch
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.resolve.outputs.tag }}
+      sha: ${{ steps.resolve.outputs.sha }}
+      policy: ${{ steps.resolve.outputs.policy }}
+      release: ${{ steps.resolve.outputs.release }}
+      build: ${{ steps.resolve.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(gh api repos/Karnatour/CeleritasDynamicLights/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          sha=$(gh api "repos/Karnatour/CeleritasDynamicLights/commits/$tag" --jq .sha)
+          [[ "$sha" =~ ^[a-f0-9]{40}$ ]]
+          policy=$(git ls-files -z patches runtime tests scripts .github/workflows/build.yml | sort -z | xargs -0 sha256sum | sha256sum | cut -d' ' -f1)
+          release="dl-$sha-$policy"
+          build=true
+          if gh release view "$release" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then build=false; fi
+          # Avoid repeated scheduled builds for identical failed combinations.
+          if [[ "$GITHUB_EVENT_NAME" == schedule && "$build" == true ]]; then
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/build.yml/runs?status=completed&per_page=100" --jq '.workflow_runs[] | select(.conclusion=="failure") | .id')
+            for run in $runs; do
+              if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[].name' | grep -Fxq "attempt-$release"; then build=false; break; fi
+            done
+          fi
+          printf 'tag=%s\nsha=%s\npolicy=%s\nrelease=%s\nbuild=%s\n' "$tag" "$sha" "$policy" "$release" "$build" >> "$GITHUB_OUTPUT"
+  build:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    env:
+      UPSTREAM_SHA: ${{ needs.resolve.outputs.sha }}
+      UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
+      POLICY: ${{ needs.resolve.outputs.policy }}
+      RELEASE: ${{ needs.resolve.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record attempt
+        run: mkdir -p attempt && printf '%s\n' "$RELEASE" > attempt/key
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attempt-${{ needs.resolve.outputs.release }}
+          path: attempt/key
+          retention-days: 90
+      - uses: actions/checkout@v4
+        with:
+          repository: Karnatour/CeleritasDynamicLights
+          ref: ${{ needs.resolve.outputs.sha }}
+          path: upstream
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Apply exact-context patches and test actual helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist test-classes
+          python3 scripts/apply.py upstream dist/patch-report.json
+          javac --release 21 -d test-classes upstream/src/main/java/toni/sodiumdynamiclights/LightIndex.java tests/LightIndexTest.java
+          java -cp test-classes toni.sodiumdynamiclights.LightIndexTest
+      - name: Build remapped mod against pinned Celeritas R13
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/celeritas.jar" "https://github.com/GraderGamer2/GG2-s-1.12.2-Minecraft-Celeritas-Specifically-For-My-Hardware/releases/download/mc1.12.2-550ab505867ecf8ee2f8bb53e7157dd56eea3c68-314330dd93273254ae92649934f9ef70a78e9c4a69305522959a32172b643a0d/01-celeritas-forge-mc12.2-2.6.0-dev.jar"
+          echo "d5a1f381ec5eb7124998a4f9a56ee66653c772f109c37776ca58b2b8fbd6dc15  $RUNNER_TEMP/celeritas.jar" | sha256sum -c -
+          cd upstream
+          bash gradlew --no-daemon -Pgg2CeleritasJar="$RUNNER_TEMP/celeritas.jar" build
+      - name: Verify production jar and archive source
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/verify.py upstream dist "$UPSTREAM_TAG" "$UPSTREAM_SHA" "$POLICY"
+          git -C upstream diff --binary > dist/source.patch
+          git -C upstream ls-files -z | tar -C upstream --null -T - -czf "$PWD/dist/dynamic-lights-source.tar.gz" --exclude='libs/*.jar'
+          # Helper is an untracked addition, preserve it in a separate policy archive.
+          tar -czf dist/gg2-policy.tar.gz patches runtime tests scripts .github/workflows/build.yml
+          (cd dist && sha256sum *.jar *.json *.gz source.patch > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ needs.resolve.outputs.release }}
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: [resolve, build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE: ${{ needs.resolve.outputs.release }}
+      UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-${{ needs.resolve.outputs.release }}
+          path: dist
+      - shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum -c SHA256SUMS)
+          gh release create "$RELEASE" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Dynamic Lights $UPSTREAM_TAG — GG2 candidate" --notes "Exact-context optimized build; physical validation pending. Default scalar live queries; optional spatial index and batching."

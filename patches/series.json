@@ -1,0 +1,180 @@
+{
+  "schema": 1,
+  "reviewed_upstream": "4b61a0b40f300582dd0471e11bc75936a32bb931",
+  "patches": [
+    {
+      "id": "registry-state",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    private final ReentrantReadWriteLock lightSourcesLock = new ReentrantReadWriteLock();\n    private long lastUpdate = System.currentTimeMillis();",
+      "after": "    private final ReentrantReadWriteLock lightSourcesLock = new ReentrantReadWriteLock();\n    private volatile int activeCount;\n    private static final boolean INDEXED = Boolean.getBoolean(\"gg2.dynamiclights.spatialIndex\");\n    private static final boolean BATCH = Boolean.getBoolean(\"gg2.dynamiclights.batchRebuilds\");\n    private volatile LightIndex indexedLights;\n    private volatile World indexedWorld;\n    private static final ThreadLocal<RebuildBatch> REBUILDS = new ThreadLocal<>();\n    private long lastUpdate = System.nanoTime();\n\n    private record RebuildBatch(RenderGlobal renderer, World world, LongOpenHashSet sections) {}\n    private void membershipChanged() {\n        this.activeCount = this.dynamicLightSources.size();\n        this.indexedLights = null;\n    }"
+    },
+    {
+      "id": "world-import",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "import net.minecraft.util.math.BlockPos;",
+      "after": "import net.minecraft.util.math.BlockPos;\nimport net.minecraft.world.World;\nimport java.util.ArrayList;\nimport java.util.List;"
+    },
+    {
+      "id": "update-publish-batch",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void updateAll(RenderGlobal renderer) {\n        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled())\n            return;\n\n        long now = System.currentTimeMillis();\n        if (now >= this.lastUpdate + 50) {\n            this.lastUpdate = now;\n            this.lastUpdateCount = 0;\n\n            this.lightSourcesLock.readLock().lock();\n            for (var lightSource : this.dynamicLightSources) {\n                if (lightSource.sodiumdynamiclights$updateDynamicLight(renderer)) this.lastUpdateCount++;\n            }\n            this.lightSourcesLock.readLock().unlock();\n        }\n    }\n",
+      "after": "    public void updateAll(RenderGlobal renderer) {\n        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled()) {\n            this.indexedLights = null;\n            return;\n        }\n        long now = System.nanoTime();\n        if (now - this.lastUpdate < 50_000_000L) return;\n        this.lastUpdate = now;\n        this.lastUpdateCount = 0;\n        if (this.activeCount == 0) return;\n        World world = Minecraft.getMinecraft().world;\n        DynamicLightSource[] sources;\n        this.lightSourcesLock.readLock().lock();\n        try {\n            sources = this.dynamicLightSources.toArray(new DynamicLightSource[0]);\n            if (INDEXED) {\n                LightIndex.Builder builder = new LightIndex.Builder(sources.length);\n                for (DynamicLightSource source : sources) {\n                    if (source.sdl$getDynamicLightLevel() == world) {\n                        builder.add(source.sdl$getDynamicLightX(), source.sdl$getDynamicLightY(),\n                            source.sdl$getDynamicLightZ(), source.sdl$getLuminance());\n                    }\n                }\n                this.indexedWorld = world;\n                this.indexedLights = builder.build();\n            }\n        } finally {\n            this.lightSourcesLock.readLock().unlock();\n        }\n        // Render callbacks must not run under a read lock (lock upgrade deadlock).\n        RebuildBatch previous = REBUILDS.get();\n        RebuildBatch batch = BATCH && previous == null && world != null\n            ? new RebuildBatch(renderer, world, new LongOpenHashSet()) : null;\n        if (batch != null) REBUILDS.set(batch);\n        try {\n            for (DynamicLightSource source : sources) {\n                if (source.sdl$getDynamicLightLevel() == world && this.containsLightSource(source)\n                    && source.sodiumdynamiclights$updateDynamicLight(renderer)) this.lastUpdateCount++;\n            }\n        } finally {\n            if (batch != null) {\n                REBUILDS.remove();\n                if (Minecraft.getMinecraft().world == batch.world()) {\n                    var iterator = batch.sections().iterator();\n                    while (iterator.hasNext()) scheduleChunkRebuild(renderer, iterator.nextLong());\n                }\n            }\n        }\n    }\n"
+    },
+    {
+      "id": "query-exact-index",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public double getDynamicLightLevel(@NotNull BlockPos pos) {\n        double result = 0;\n        this.lightSourcesLock.readLock().lock();\n        for (var lightSource : this.dynamicLightSources) {\n            result = maxDynamicLightLevel(pos, lightSource, result);\n        }\n        this.lightSourcesLock.readLock().unlock();\n\n        return Math.clamp(result, 0, 15);\n    }\n",
+      "after": "    public double getDynamicLightLevel(@NotNull BlockPos pos) {\n        return getDynamicLightLevel(pos.getX(), pos.getY(), pos.getZ());\n    }\n\n    public double getDynamicLightLevel(int x, int y, int z) {\n        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled() || this.activeCount == 0) return 0;\n        LightIndex snapshot = this.indexedLights;\n        World world = Minecraft.getMinecraft().world;\n        if (INDEXED && snapshot != null && this.indexedWorld == world) return snapshot.query(x, y, z);\n        double result = 0;\n        this.lightSourcesLock.readLock().lock();\n        try {\n            for (var source : this.dynamicLightSources) {\n                if (source.sdl$getDynamicLightLevel() != world) continue;\n                int luminance = source.sdl$getLuminance();\n                if (luminance <= result) continue;\n                result = LightIndex.max(x, y, z, source.sdl$getDynamicLightX(),\n                    source.sdl$getDynamicLightY(), source.sdl$getDynamicLightZ(), luminance, result);\n                if (result >= 15) return 15;\n            }\n        } finally {\n            this.lightSourcesLock.readLock().unlock();\n        }\n        return Math.clamp(result, 0, 15);\n    }\n"
+    },
+    {
+      "id": "entity-coordinate-query",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "this.getDynamicLightLevel(new BlockPos(entity.posX, entity.posY, entity.posZ))",
+      "after": "this.getDynamicLightLevel(net.minecraft.util.math.MathHelper.floor(entity.posX), net.minecraft.util.math.MathHelper.floor(entity.posY), net.minecraft.util.math.MathHelper.floor(entity.posZ))"
+    },
+    {
+      "id": "add-atomic",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void addLightSource(@NotNull DynamicLightSource lightSource) {\n        if (!lightSource.sdl$getDynamicLightLevel().isRemote)\n            return;\n        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled())\n            return;\n        if (this.containsLightSource(lightSource))\n            return;\n        this.lightSourcesLock.writeLock().lock();\n        this.dynamicLightSources.add(lightSource);\n        this.lightSourcesLock.writeLock().unlock();\n    }\n",
+      "after": "    public void addLightSource(@NotNull DynamicLightSource lightSource) {\n        World world = lightSource.sdl$getDynamicLightLevel();\n        if (world == null || !world.isRemote || world != Minecraft.getMinecraft().world\n                || !DynamicLightsConfig.dynamicLightsMode.isEnabled()) return;\n        this.lightSourcesLock.writeLock().lock();\n        try {\n            if (this.dynamicLightSources.add(lightSource)) membershipChanged();\n        } finally {\n            this.lightSourcesLock.writeLock().unlock();\n        }\n    }\n"
+    },
+    {
+      "id": "contains-safe",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public boolean containsLightSource(@NotNull DynamicLightSource lightSource) {\n        if (!lightSource.sdl$getDynamicLightLevel().isRemote)\n            return false;\n\n        boolean result;\n        this.lightSourcesLock.readLock().lock();\n        result = this.dynamicLightSources.contains(lightSource);\n        this.lightSourcesLock.readLock().unlock();\n        return result;\n    }\n",
+      "after": "    public boolean containsLightSource(@NotNull DynamicLightSource lightSource) {\n        World world = lightSource.sdl$getDynamicLightLevel();\n        if (world == null || !world.isRemote || this.activeCount == 0) return false;\n        this.lightSourcesLock.readLock().lock();\n        try {\n            return this.dynamicLightSources.contains(lightSource);\n        } finally {\n            this.lightSourcesLock.readLock().unlock();\n        }\n    }\n"
+    },
+    {
+      "id": "count-fast",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public int getLightSourcesCount() {\n        int result;\n\n        this.lightSourcesLock.readLock().lock();\n        result = this.dynamicLightSources.size();\n        this.lightSourcesLock.readLock().unlock();\n        return result;\n    }\n",
+      "after": "    public int getLightSourcesCount() {\n        return this.activeCount;\n    }\n"
+    },
+    {
+      "id": "remove-direct",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void removeLightSource(@NotNull DynamicLightSource lightSource) {\n        this.lightSourcesLock.writeLock().lock();\n\n        var dynamicLightSources = this.dynamicLightSources.iterator();\n        DynamicLightSource it;\n        while (dynamicLightSources.hasNext()) {\n            it = dynamicLightSources.next();\n            if (it.equals(lightSource)) {\n                dynamicLightSources.remove();\n                lightSource.sodiumdynamiclights$scheduleTrackedChunksRebuild(Minecraft.getMinecraft().renderGlobal);\n                break;\n            }\n        }\n\n        this.lightSourcesLock.writeLock().unlock();\n    }\n",
+      "after": "    public void removeLightSource(@NotNull DynamicLightSource lightSource) {\n        boolean removed;\n        this.lightSourcesLock.writeLock().lock();\n        try {\n            removed = this.dynamicLightSources.remove(lightSource);\n            if (removed) membershipChanged();\n        } finally {\n            this.lightSourcesLock.writeLock().unlock();\n        }\n        if (removed) lightSource.sodiumdynamiclights$scheduleTrackedChunksRebuild(Minecraft.getMinecraft().renderGlobal);\n    }\n"
+    },
+    {
+      "id": "clear-detach",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void clearLightSources() {\n        this.lightSourcesLock.writeLock().lock();\n\n        var dynamicLightSources = this.dynamicLightSources.iterator();\n        DynamicLightSource it;\n        while (dynamicLightSources.hasNext()) {\n            it = dynamicLightSources.next();\n            dynamicLightSources.remove();\n            if (it.sdl$getLuminance() > 0)\n                it.sdl$resetDynamicLight();\n            it.sodiumdynamiclights$scheduleTrackedChunksRebuild(Minecraft.getMinecraft().renderGlobal);\n        }\n\n        this.lightSourcesLock.writeLock().unlock();\n    }\n",
+      "after": "    public void clearLightSources() {\n        removeLightSources(source -> true);\n        this.indexedLights = null;\n        this.indexedWorld = null;\n    }\n"
+    },
+    {
+      "id": "remove-all-matches",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "    public void removeLightSources(@NotNull Predicate<DynamicLightSource> filter) {\n        this.lightSourcesLock.writeLock().lock();\n\n        var dynamicLightSources = this.dynamicLightSources.iterator();\n        DynamicLightSource it;\n        while (dynamicLightSources.hasNext()) {\n            it = dynamicLightSources.next();\n            if (filter.test(it)) {\n                dynamicLightSources.remove();\n                if (it.sdl$getLuminance() > 0)\n                    it.sdl$resetDynamicLight();\n                it.sodiumdynamiclights$scheduleTrackedChunksRebuild(Minecraft.getMinecraft().renderGlobal);\n                break;\n            }\n        }\n\n        this.lightSourcesLock.writeLock().unlock();\n    }\n",
+      "after": "    public void removeLightSources(@NotNull Predicate<DynamicLightSource> filter) {\n        List<DynamicLightSource> removed = new ArrayList<>();\n        this.lightSourcesLock.writeLock().lock();\n        try {\n            var iterator = this.dynamicLightSources.iterator();\n            while (iterator.hasNext()) {\n                DynamicLightSource source = iterator.next();\n                if (filter.test(source)) {\n                    removed.add(source);\n                    iterator.remove();\n                }\n            }\n        } finally {\n            membershipChanged();\n            this.lightSourcesLock.writeLock().unlock();\n        }\n        for (DynamicLightSource source : removed) {\n            if (source.sdl$getLuminance() > 0) source.sdl$resetDynamicLight();\n            source.sodiumdynamiclights$scheduleTrackedChunksRebuild(Minecraft.getMinecraft().renderGlobal);\n        }\n    }\n"
+    },
+    {
+      "id": "rebuild-coalescing",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        if (Minecraft.getMinecraft().world != null) {\n            int minX = x * 16;",
+      "after": "        if (Minecraft.getMinecraft().world != null) {\n            RebuildBatch batch = REBUILDS.get();\n            // Only coalesce representable packed keys in the same renderer/world.\n            if (batch != null && batch.renderer() == renderer && batch.world() == Minecraft.getMinecraft().world\n                    && x >= -33554432 && x <= 33554431 && z >= -33554432 && z <= 33554431 && y >= 0 && y <= 4095) {\n                batch.sections().add((((long)x & 0x3FFFFFF) << 38) | (((long)y & 0xFFF) << 26) | ((long)z & 0x3FFFFFF));\n                return;\n            }\n            int minX = x * 16;"
+    },
+    {
+      "id": "item-one-evaluation",
+      "path": "src/main/java/toni/sodiumdynamiclights/SodiumDynamicLights.java",
+      "before": "        if (ItemLightSources.getLuminance(stack, submergedInWater) >= 15) {\n            return 14;\n        } else {\n            return ItemLightSources.getLuminance(stack, submergedInWater);\n        }",
+      "after": "        int luminance = ItemLightSources.getLuminance(stack, submergedInWater);\n        return luminance >= 15 ? 14 : luminance;"
+    },
+    {
+      "id": "entity-lazy-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "private LongOpenHashSet sodiumdynamiclights$trackedLitChunkPos = new LongOpenHashSet();",
+      "after": "private LongOpenHashSet sodiumdynamiclights$trackedLitChunkPos;\n    @Unique\n    private LongOpenHashSet gg2$spareLitChunkPos;"
+    },
+    {
+      "id": "entity-primitive-query",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "SodiumDynamicLights.get().getDynamicLightLevel(\n                new BlockPos(posX, posY, posZ)\n        )",
+      "after": "SodiumDynamicLights.get().getDynamicLightLevel(\n                net.minecraft.util.math.MathHelper.floor(posX), net.minecraft.util.math.MathHelper.floor(posY),\n                net.minecraft.util.math.MathHelper.floor(posZ)\n        )"
+    },
+    {
+      "id": "entity-eye-height",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "        double deltaY = this.posY - this.sodiumdynamiclights$prevY;",
+      "after": "        double deltaY = this.sdl$getDynamicLightY() - this.sodiumdynamiclights$prevY;"
+    },
+    {
+      "id": "entity-eye-height-store",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "this.sodiumdynamiclights$prevY = this.posY;",
+      "after": "this.sodiumdynamiclights$prevY = this.sdl$getDynamicLightY();"
+    },
+    {
+      "id": "entity-reuse-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "            var newPos = new LongOpenHashSet();",
+      "after": "            var newPos = this.gg2$spareLitChunkPos;\n            if (newPos == null) newPos = new LongOpenHashSet(8);\n            else newPos.clear();"
+    },
+    {
+      "id": "entity-swap-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "            this.sodiumdynamiclights$trackedLitChunkPos = newPos;",
+      "after": "            this.gg2$spareLitChunkPos = this.sodiumdynamiclights$trackedLitChunkPos;\n            this.sodiumdynamiclights$trackedLitChunkPos = newPos;"
+    },
+    {
+      "id": "entity-null-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "        if (Minecraft.getMinecraft().world == this.world)\n            for (long pos : this.sodiumdynamiclights$trackedLitChunkPos)",
+      "after": "        if (this.sodiumdynamiclights$trackedLitChunkPos != null && Minecraft.getMinecraft().world == this.world)\n            for (long pos : this.sodiumdynamiclights$trackedLitChunkPos)"
+    },
+    {
+      "id": "tile-lazy-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "private final LongOpenHashSet sodiumdynamiclights$trackedLitChunkPos = new LongOpenHashSet();",
+      "after": "private LongOpenHashSet sodiumdynamiclights$trackedLitChunkPos;\n    @Unique\n    private long gg2$lastLitBlock = Long.MIN_VALUE;"
+    },
+    {
+      "id": "tile-move-invalidate",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "        if (luminance != this.lastLuminance) {\n            this.lastLuminance = luminance;\n\n            if (this.sodiumdynamiclights$trackedLitChunkPos.isEmpty()) {",
+      "after": "        long currentBlock = this.pos.toLong();\n        if (luminance != this.lastLuminance || currentBlock != this.gg2$lastLitBlock) {\n            this.lastLuminance = luminance;\n            if (currentBlock != this.gg2$lastLitBlock) {\n                this.sodiumdynamiclights$scheduleTrackedChunksRebuild(renderer);\n                if (this.sodiumdynamiclights$trackedLitChunkPos != null) this.sodiumdynamiclights$trackedLitChunkPos.clear();\n                this.gg2$lastLitBlock = currentBlock;\n            }\n            if (this.sodiumdynamiclights$trackedLitChunkPos == null) this.sodiumdynamiclights$trackedLitChunkPos = new LongOpenHashSet(8);\n\n            if (this.sodiumdynamiclights$trackedLitChunkPos.isEmpty()) {"
+    },
+    {
+      "id": "tile-null-tracking",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "        if (Minecraft.getMinecraft().world == this.world)\n            for (long pos : this.sodiumdynamiclights$trackedLitChunkPos)",
+      "after": "        if (this.sodiumdynamiclights$trackedLitChunkPos != null && Minecraft.getMinecraft().world == this.world)\n            for (long pos : this.sodiumdynamiclights$trackedLitChunkPos)"
+    },
+    {
+      "id": "entity-monotonic-clock",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/EntityMixin.java",
+      "before": "long currentTime = System.currentTimeMillis();",
+      "after": "long currentTime = System.nanoTime() / 1_000_000L;"
+    },
+    {
+      "id": "tile-monotonic-clock",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/lightsource/TileEntityMixin.java",
+      "before": "long currentTime = System.currentTimeMillis();",
+      "after": "long currentTime = System.nanoTime() / 1_000_000L;"
+    },
+    {
+      "id": "disabled-before-world-lookup",
+      "path": "src/main/java/toni/sodiumdynamiclights/mixin/StateImplementationMixin.java",
+      "before": "        IBlockState state = source.getBlockState(pos);\n\n        // isOpaqueCube check to prevent AO issues\n        if (DynamicLightsConfig.dynamicLightsMode.isEnabled() && (!state.isOpaqueCube() || state.getLightValue(source, pos) > 0)) {",
+      "after": "        if (!DynamicLightsConfig.dynamicLightsMode.isEnabled() || SodiumDynamicLights.get().getLightSourcesCount() == 0) return;\n        IBlockState state = source.getBlockState(pos);\n\n        // isOpaqueCube check to prevent AO issues\n        if (!state.isOpaqueCube() || state.getLightValue(source, pos) > 0) {"
+    },
+    {
+      "id": "visible-mode",
+      "path": "src/main/java/toni/sodiumdynamiclights/config/DynamicLightsConfig.java",
+      "before": "public static DynamicLightsMode dynamicLightsMode",
+      "after": "public static volatile DynamicLightsMode dynamicLightsMode"
+    },
+    {
+      "id": "pinned-renderer-override",
+      "path": "gradle/scripts/dependencies.gradle",
+      "before": "compileOnly(files(\"libs/celeritas-forge-mc12.2-2.4.0-dev.jar\"))",
+      "after": "compileOnly(files(providers.gradleProperty(\"gg2CeleritasJar\").orElse(\"libs/celeritas-forge-mc12.2-2.4.0-dev.jar\").get()))"
+    },
+    {
+      "id": "license-in-jar",
+      "path": "build.gradle",
+      "before": "    duplicatesStrategy = DuplicatesStrategy.EXCLUDE\n    if (configurations.contain.size() > 0) {",
+      "after": "    duplicatesStrategy = DuplicatesStrategy.EXCLUDE\n    from(\"LICENSE.md\") { into(\"META-INF\"); rename { \"CELERITAS-DYNAMIC-LIGHTS.LICENSE\" } }\n    if (configurations.contain.size() > 0) {"
+    }
+  ]
+}
