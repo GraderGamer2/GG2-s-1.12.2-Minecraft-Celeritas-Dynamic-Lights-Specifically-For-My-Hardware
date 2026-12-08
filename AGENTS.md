@@ -1,0 +1,9 @@
+# Persistent development instructions
+
+Read ROADMAP.md, README.md and CHANGELOG.md before implementation. Optimize for correctness and quality first; consolidate defensible work in one batch and one GitHub Actions run, not many incremental builds. No PGO, forced graphics/JVM settings, telemetry, continuous profiling, reduced light radius/intensity or update cadence, mandatory new production dependencies, or arbitrary speed claims.
+
+Target Minecraft 1.12.2 Cleanroom, Debian 13 GNOME Wayland, Ryzen 7 7735HS Zen 3+ AVX2, Radeon 680M RDNA2 RadeonSI/OpenGL, owner's Java25 JRE. Preserve Celeritas R13+ compatibility, existing mod ID, original production filename, APIs/mixins/config, resources and third-party light handlers. Distant Horizons, core Celeritas and JRE repositories must not be modified as part of this project.
+
+Track original https://github.com/Karnatour/CeleritasDynamicLights releases, pin tag and resolved commit, preserve MIT and bundled license notices. Use fail-closed reviewed patch contexts, provenance, checksums and source archive; no silent skips or stock JAR published as optimized. Source comes from GitHub, not decompilation. The owner-supplied JAR is local comparison evidence only, not to be committed. Keep independent rollback releases; standard ubuntu-latest, Gradle cache, test/build/remap/package verification. Do not spam retries.
+
+Preserve exact scalar light max/attenuation and packing, world isolation, source add/remove/disable, resource reload, water and mod hooks. Spatial snapshots and worker-local caches require generation/lifecycle correctness. Dirty section coalescing must not lose invalidations. Optional SIMD only with scalar fallback and measured benefit; no speculative default changes or unsafe GPU rewrites. Distinguish test doubles from physical validation. No changes to implementation authorized by planning alone. Record actual results in roadmap and changelog, never mark unrun tests passed.
