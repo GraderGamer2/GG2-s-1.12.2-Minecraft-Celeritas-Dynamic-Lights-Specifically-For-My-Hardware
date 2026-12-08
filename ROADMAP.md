@@ -1,6 +1,6 @@
 # GG2 Celeritas Dynamic Lights — planning handoff (2026-12-08)
 
-Status: R1 candidate committed; CI and physical validation pending. This is the dedicated Dynamic Lights repository. Core Celeritas R13 CI passed (48001331391). Use a persistent exact-context patch layer; do not integrate the two mods or change core code without a separate reviewed need.
+Status: R1 verified by CI (48013181710); R2 consolidated candidate prepared; R2 CI and physical validation pending. This is the dedicated Dynamic Lights repository. Core Celeritas R13 CI passed (48001331391). Use a persistent exact-context patch layer; do not integrate the two mods or change core code without a separate reviewed need.
 
 ## Scope and invariants
 - Minecraft 1.12.2 Cleanroom only, Debian 13 GNOME Wayland, Ryzen 7 7735HS (Zen 3+, AVX2, 8C/16T), Radeon 680M (RDNA2, shared memory, RadeonSI OpenGL), owner's Java25 JRE. Distant Horizons stays untouched.
@@ -59,7 +59,7 @@ Status: R1 candidate committed; CI and physical validation pending. This is the 
 - Stop after consolidated candidate passes CI and real gameplay checks; only pursue additional architecture if evidence supports it. Distant Horizons separate next project.
 
 ## Deliverable for next development turn
-The independent repository and planning documents now exist. Perform P0–P5 together wherever defensible, with explicit experimental fallbacks and one consolidated build. Do not mark unchecked work as done. No code changes or workflow triggered for this plan.
+R1 and R2 source candidates implemented; see the revision status documents for current details. Unchecked work is still open. Keep a single consolidated build per revision and record actual test outcomes.
 
 ## Owner-supplied baseline artifact
 
@@ -73,3 +73,17 @@ The independent repository and planning documents now exist. Perform P0–P5 tog
 ## Consolidated R1 correction and Java25 SIMD candidate
 
 33 guarded transformations. Atomic world+index publication and membership epoch prevent publishing a captured old membership after mutation; source callbacks and predicate evaluation moved outside registry locks; removal cleanup attempts all callbacks. Monotonic per-source intervals use elapsed nanoseconds, including first update. Archive generation fixed (GNU tar positional options) and new source files included in diff/source archive. Added optional Java25 256-bit DoubleVector distance kernel: isolated .bin resource, stable scalar sqrt and ordered max, scalar tail and fallback, no FMA, no forced module. Enabled only with `-Dgg2.dynamiclights.spatialIndex=true -Dgg2.dynamiclights.vectorQueries=true --add-modules=jdk.incubator.vector` on a JRE containing that module. Threshold >=128 candidates, benchmark on target before adoption. Ordinary classes stay Java21 (major 65); the embedded optional Java25 kernel is major 69, not visible to mixin scanning. CI tests both modes before and after remap; actual CI and physical validation pending. No claim of actual AVX2 instructions or performance. Initial push queued before the archive defect was found; this corrective push is required, not a manual retry. GPU specialization, full lifecycle tests, whole-game tuning and generation cache remain open.
+
+# R2 consolidated candidate (2026-12-08)
+
+R1 CI and release succeeded: 48013181710. R2 has 50 guarded transformations in total; all new contexts checked after applying R1 to pinned source. Build and actual game verification pending.
+
+- Immutable section index now uses primitive open addressing (no boxed TreeMap keys), bounded incremental copy-on-write bucket replacement for small topology changes and full rebuild on churn/count/fallback transitions. Identical samples reuse the entire prior generation; changed values with unchanged coverage share the table. Reusable primitive builder scratch and lazy immutable membership arrays avoid periodic allocation for unchanged active lights. Sampling still occurs every 50ms; no event-only movement tracking or changed visual cadence.
+- Optional bounded per-thread 256-entry sample cache (`-Dgg2.dynamiclights.queryCache=true` with spatialIndex); full coordinate comparison and token identity, no retained world/index. Optional lock-free membership snapshot for live queries (`-Dgg2.dynamiclights.lockFreeMembership=true`); captures membership only, not atomic entity field samples, original locked path default. Mutations invalidate membership/index immediately; overlapping readers may finish an old generation. Membership snapshot lazily rebuilt after mutation.
+- Fixed primitive section arrays for emitting entities/tile entities, no per-update set or mutable BlockPos allocation; exact old/new union; eye-centered section location; signed negative section Y decode corrected. Existing public API and mode delays retained. Batched dirty set scratch reused with bounded retention; actual renderer rebuild savings require measurement.
+- Optional vector group luminance pruning (`-Dgg2.dynamiclights.vectorPrune=true`), tunable candidate threshold 32..4096 (`-Dgg2.dynamiclights.vectorMinCandidates=128`, default 128); separate Java25 kernel, no fast-math/FMA, scalar fallback. Offline packaged synthetic benchmark `JAVA_HOME=/path/to/jdk25 bash scripts/benchmark.sh /path/to/optimized.jar` compares scalar, vector and cached sample latency, prints conservative candidates, never writes settings. No actual automatic in-game tuning or target hardware benchmark claimed.
+- Extended deterministic tests for incremental bucket sharing, stationary generation identity, cache invalidation and interleaved old/new readers, signed section packing and dirty union, vector prune/threshold/cache combination before and after remap. Not a full game lifecycle test. GPU shader rewrite, true event-only movement invalidation, in-game tuning, due-source scheduler and physical profiling remain deferred. No forced flags, quality reductions, PGO, new dependencies or changes to core Celeritas/DH/JRE.
+
+All new optional paths require independent gameplay A/B tests. R1 remains verified fallback. Java21 production class target and JDK25 build/runtime retained; SIMD resource major 69.
+
+Local pre-push verification: exact LightIndex.java, VectorBridge.java, VectorLightKernel.java and LightIndexTest.java Git blob hashes matched the staged sources. On the available OpenJDK 21.0.12.1, the helper sources and tests compiled and passed scalar, missing-module fallback, vector, and vector+prune+cache/32-candidate modes (local kernel compiled with JDK21 for this smoke test only). Production JDK25 kernel packaging, actual remapped JAR, Minecraft lifecycle, and physical hardware tests still require CI/game verification. No separate build was triggered by the staged revisions.

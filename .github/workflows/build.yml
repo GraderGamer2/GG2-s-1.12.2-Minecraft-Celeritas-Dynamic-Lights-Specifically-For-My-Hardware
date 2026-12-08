@@ -81,7 +81,7 @@ jobs:
           mkdir -p dist test-classes
           python3 scripts/apply.py upstream dist/patch-report.json
           pkg=toni/sodiumdynamiclights
-          javac --release 21 -d test-classes "upstream/src/main/java/$pkg/LightIndex.java" "upstream/src/main/java/$pkg/VectorBridge.java" tests/LightIndexTest.java
+          javac --release 21 -d test-classes "upstream/src/main/java/$pkg/LightIndex.java" "upstream/src/main/java/$pkg/VectorBridge.java" tests/LightIndexTest.java tests/LightIndexBench.java
           mkdir -p vector-classes "upstream/src/main/resources/$pkg"
           javac --add-modules jdk.incubator.vector -d vector-classes runtime/VectorLightKernel.java
           cp "vector-classes/$pkg/VectorLightKernel.class" "test-classes/$pkg/gg2-vector-kernel.bin"
@@ -89,6 +89,7 @@ jobs:
           java -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
           java -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --fallback
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -cp test-classes toni.sodiumdynamiclights.LightIndexTest --vector
       - name: Build remapped mod against pinned Celeritas R13
         shell: bash
         run: |
@@ -105,9 +106,10 @@ jobs:
           # Validate the actual packaged bridge and resource, not only the source build.
           jar=$(find dist -maxdepth 1 -name '*.jar' -print -quit)
           mkdir -p packaged-tests
-          javac --release 21 -cp "$jar" -d packaged-tests tests/LightIndexTest.java
+          javac --release 21 -cp "$jar" -d packaged-tests tests/LightIndexTest.java tests/LightIndexBench.java
           java -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --fallback
           java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
+          java --add-modules jdk.incubator.vector -Dgg2.dynamiclights.vectorQueries=true -Dgg2.dynamiclights.vectorPrune=true -Dgg2.dynamiclights.vectorMinCandidates=32 -Dgg2.dynamiclights.queryCache=true -cp "packaged-tests:$jar" toni.sodiumdynamiclights.LightIndexTest --vector
           pkg=toni/sodiumdynamiclights
           git -C upstream add -N "src/main/java/$pkg/LightIndex.java" "src/main/java/$pkg/VectorBridge.java"
           git -C upstream diff --binary > dist/source.patch

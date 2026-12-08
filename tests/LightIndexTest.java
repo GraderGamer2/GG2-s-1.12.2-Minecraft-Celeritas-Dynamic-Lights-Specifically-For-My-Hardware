@@ -63,6 +63,68 @@ public final class LightIndexTest {
                 equal(expected,fallback.query(x,y,0));
             }
         }
-        System.out.println("LightIndex exact reference, optional vector/fallback and concurrent immutable publication passed");
+        incrementalAndCache(r);
+        sectionTracking(r);
+        System.out.println("LightIndex exact reference, incremental buckets, cache invalidation, section union, vector/fallback and concurrent publication passed");
+    }
+
+    static void incrementalAndCache(Random r){
+        // Leave capacity for one small incremental update in the sparse fixture.
+        int n=127;
+        LightIndex.Builder builder=new LightIndex.Builder(n);
+        double[][] lights=new double[n][4];
+        for(int i=0;i<n;i++)lights[i]=new double[]{i*48+1.25,1.25,1.25,10};
+        LightIndex previous=null;
+        for(int frame=0;frame<220;frame++){
+            builder.reset(n);
+            if(frame==1)lights[0][3]=11;
+            else if(frame==2)lights[0][0]+=48;
+            else if(frame>=4&&frame%3!=0){
+                int i=r.nextInt(n);lights[i][0]+=r.nextBoolean()?17:-17;lights[i][1]+=r.nextBoolean()?16:-16;
+            }
+            for(double[] s:lights)builder.add(s[0],s[1],s[2],(int)s[3]);
+            LightIndex next=builder.build(previous);
+            if(frame==1&&!next.sharesTopology(previous))throw new AssertionError("luminance rebuilt topology");
+            if(frame==2&&!next.sharesBucket(previous,12,0,0))throw new AssertionError("unaffected bucket not shared");
+            if(frame==3&&next!=previous)throw new AssertionError("stationary generation changed");
+            for(int q=0;q<400;q++){
+                double[] s=lights[r.nextInt(n)];int x=(int)s[0]+r.nextInt(21)-10,y=(int)s[1]+r.nextInt(21)-10,z=(int)s[2]+r.nextInt(21)-10;
+                double expected=reference(lights,x,y,z);
+                equal(expected,next.queryScalar(x,y,z));equal(expected,next.query(x,y,z));
+                equal(expected,next.queryCached(x,y,z));equal(expected,next.queryCached(x,y,z));
+                if(previous!=null)equal(previous.linear(x,y,z),previous.queryCached(x,y,z));
+            }
+            previous=next;
+        }
+        builder.reset(n);for(double[] s:lights)builder.add(s[0],s[1],s[2],0);
+        LightIndex empty=builder.build(previous);equal(0,empty.queryCached(1,1,1));
+        builder.reset(n);for(double[] s:lights)builder.add(s[0],s[1],s[2],(int)s[3]);
+        LightIndex restored=builder.build(empty);equal(restored.linear(1,1,1),restored.queryCached(1,1,1));
+    }
+    static void sectionTracking(Random r){
+        var tracker=new LightIndex.SectionTracker();
+        java.util.Set<Long> old=new java.util.HashSet<>();
+        for(int step=0;step<20000;step++){
+            double x=r.nextInt(160)-80+r.nextDouble(),y=r.nextInt(160)-80+r.nextDouble(),z=r.nextInt(160)-80+r.nextDouble();
+            if(step%10==0){x=-16;y=0;z=8;}
+            boolean lit=step%7!=0;
+            java.util.Set<Long> expected=new java.util.HashSet<>();
+            if(lit){
+                int a=(int)Math.floor(x/16),b=(int)Math.floor(y/16),c=(int)Math.floor(z/16);
+                int dx=x-a*16>=8?1:-1,dy=y-b*16>=8?1:-1,dz=z-c*16>=8?1:-1;
+                for(int xx:new int[]{a,a+dx})for(int yy:new int[]{b,b+dy})for(int zz:new int[]{c,c+dz}){
+                    long k=(((long)xx&0x3FFFFFF)<<38)|(((long)yy&0xFFF)<<26)|((long)zz&0x3FFFFFF);
+                    if(LightIndex.sx(k)!=xx||LightIndex.sy(k)!=yy||LightIndex.sz(k)!=zz)throw new AssertionError("signed coordinate");
+                    expected.add(k);
+                }
+            }
+            java.util.Set<Long> union=new java.util.HashSet<>(old);union.addAll(expected);
+            tracker.update(x,y,z,lit);
+            java.util.Set<Long> current=new java.util.HashSet<>(),dirty=new java.util.HashSet<>();
+            for(int i=0;i<tracker.size();i++)current.add(tracker.at(i));
+            for(int i=0;i<tracker.dirtyCount();i++)dirty.add(tracker.dirtyAt(i));
+            if(!current.equals(expected)||!dirty.equals(union)||dirty.size()!=tracker.dirtyCount())throw new AssertionError("dirty section union");
+            old=expected;
+        }
     }
 }
